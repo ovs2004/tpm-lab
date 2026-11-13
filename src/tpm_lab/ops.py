@@ -15,9 +15,11 @@ from tpm2_pytss import (
     TPM2_ST,
     TPM2_SU,
     TPM2B_DIGEST,
+    TPM2B_PRIVATE,
     TPM2B_PUBLIC,
     TPM2B_SENSITIVE_CREATE,
     TPM2B_SENSITIVE_DATA,
+    TPMS_CONTEXT,
     TPML_DIGEST_VALUES,
     TPML_PCR_SELECTION,
     TPMS_SENSITIVE_CREATE,
@@ -268,6 +270,78 @@ def _policy_pcr_digest(ectx: ESAPI, pcr_index: int) -> bytes:
     finally:
         ectx.flush_context(session)
     return _bytes(digest)
+
+
+@dataclass
+class SealedBlob:
+    """Объект seal, который можно загрузить в том же TPM после перезапуска процесса.
+
+    ``parent_context`` — сохранённый контекст primary, не открытый ключ и не
+    байты секрета. ``private`` / ``public`` — результат TPM2_Create.
+    """
+
+    parent_context: bytes
+    private: bytes
+    public: bytes
+
+
+def _marshal(obj) -> bytes:
+    raw = obj.marshal()
+    return bytes(raw)
+
+
+def _seal_created(ectx: ESAPI, secret: bytes, pcr_index: int | None):
+    primary = _create_primary(ectx)
+    public = TPM2B_PUBLIC(
+        publicArea=TPMT_PUBLIC.parse(alg="keyedhash", objectAttributes=SEAL_ATTRS)
+    )
+    if pcr_index is not None:
+        public.publicArea.authPolicy = _policy_pcr_digest(ectx, pcr_index)
+    sensitive = TPM2B_SENSITIVE_CREATE(
+        sensitive=TPMS_SENSITIVE_CREATE(data=TPM2B_SENSITIVE_DATA(buffer=secret))
+    )
+    private, out_public, *_rest = ectx.create(primary, sensitive, public)
+    return primary, private, out_public
+
+
+def seal_persisted(ectx: ESAPI, secret: bytes, pcr_index: int) -> SealedBlob:
+    """Seal и выгрузить блобы. Transient-объекты после вызова сброшены."""
+
+    primary, private, out_public = _seal_created(ectx, secret, pcr_index)
+    try:
+        parent = ectx.context_save(primary)
+        return SealedBlob(
+            parent_context=_marshal(parent),
+            private=_marshal(private),
+            public=_marshal(out_public),
+        )
+    finally:
+        ectx.flush_context(primary)
+
+
+def load_persisted(ectx: ESAPI, blob: SealedBlob):
+    """Вернуть ``(primary, handle)``. Оба handle нужно flush у вызывающего."""
+
+    parent_ctx, _rest = TPMS_CONTEXT.unmarshal(blob.parent_context)
+    primary = ectx.context_load(parent_ctx)
+    try:
+        private, _rest = TPM2B_PRIVATE.unmarshal(blob.private)
+        public, _rest = TPM2B_PUBLIC.unmarshal(blob.public)
+        handle = ectx.load(primary, private, public)
+    except Exception:
+        ectx.flush_context(primary)
+        raise
+    return primary, handle
+
+
+def read_property_text(ectx: ESAPI, prop: int) -> str:
+    """Прочитать TPM_PT_* как 4 символа. Так TPM отдаёт family и manufacturer."""
+
+    from tpm2_pytss import TPM2_CAP
+
+    _more, data = ectx.get_capability(TPM2_CAP.TPM_PROPERTIES, prop, 1)
+    value = int(data.data.tpmProperties[0].value)
+    return value.to_bytes(4, "big").rstrip(b"\x00").decode("ascii", "replace")
 
 
 def exception_rc(exc: BaseException) -> int | None:

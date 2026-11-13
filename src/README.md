@@ -1,11 +1,17 @@
 # Source
 
-`tpm_lab/` — операции TPM через TPM2-TSS ESAPI (`tpm2-pytss`), без вызова `tpm2-tools`.
+`tpm_lab/` — операции TPM через TPM2-TSS.
 
-Модуль читает TCTI из `TSS2_TCTI` и на текущем сокетном стенде проходит те же проверки, что shell runner, плюс сверку `TPM2_Hash` с `hashlib` и проверку подписи через OpenSSL.
+`ops.py` — ESAPI (`tpm2-pytss`): random, hash, PCR, подпись, seal.
+TCTI берётся из `TSS2_TCTI`. `fapi_ops.py` — те же действия, кроме
+hash и GetCapability, командами `tss2`. `vault.py` собирает из них
+хранилище: ключ Кузнечика запечатан к измерению конфигурации, документ
+шифруется в процессе. `vault_api.py` публикует этот вариант как HTTP.
+Образ `tpm-lab-kuznyechik` вместо этого создаёт ключ внутри TPM и
+шифрует документ командой `EncryptDecrypt2`.
 
-Рядом `run_fapi_kuznyechik.py`: та же PCR-операция через ESAPI и через FAPI (`tss2`), и ключ Кузнечика, запечатанный в TPM. Кузнечик не входит в алгоритмы этого `swtpm`.
+Кузнечик не входит в алгоритмы штатного `swtpm`. Блок есть в
+`kuznyechik.py` и в `native/kuznyechik.c`.
 
 Сборка и запуск: `infra/docker-tpm/Dockerfile.pytss`.
-
-Это не FAPI и не код внутри гостевой VM. Сравнение FAPI/ESAPI остаётся отдельным треком.
+Прогон хранилища: `docker run --rm --entrypoint /lab/run-vault.sh tpm-lab-pytss`.

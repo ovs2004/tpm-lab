@@ -1,7 +1,10 @@
-"""Кузнечик, ГОСТ Р 34.12-2015, один блок 128 бит.
+"""Кузнечик, ГОСТ Р 34.12-2015, блок 128 бит, и гаммирование поверх него.
 
-Реализация по открытому описанию алгоритма. Это не команда TPM:
-в capabilities текущего swtpm алгоритма нет.
+Блочная функция совпадает с контрольным примером RFC 7801. Режим
+гаммирования — ГОСТ Р 34.13-2015 при s = n: счётчик занимает весь
+блок и растёт как целое big-endian. Это не команда TPM. В capabilities
+текущего swtpm алгоритма нет, поэтому блок считает процесс рядом с TPM,
+а ключ хранит сам TPM.
 """
 
 from __future__ import annotations
@@ -151,3 +154,104 @@ def rfc_vector_matches() -> bool:
         encrypt_block(RFC_KEY, RFC_PLAIN) == RFC_CIPHER
         and decrypt_block(RFC_KEY, RFC_CIPHER) == RFC_PLAIN
     )
+
+
+def _inc_block(block: bytes) -> bytes:
+    value = (int.from_bytes(block, "big") + 1) % (1 << 128)
+    return value.to_bytes(16, "big")
+
+
+ALG_CTR = 0x0040
+ALG_OFB = 0x0041
+ALG_CBC = 0x0042
+ALG_CFB = 0x0043
+ALG_ECB = 0x0044
+
+
+def crypt_mode(mode: int, key: bytes, iv: bytes, data: bytes, *, decrypt: bool = False) -> bytes:
+    """Те же режимы, что TPM считает для симметричного ключа.
+
+    Возвращает только результат. Счётчик и цепочка здесь не наружу:
+    сверка с TPM идёт по шифртексту одного вызова.
+    """
+
+    if mode in (ALG_ECB, ALG_CBC) and (len(data) % 16) != 0:
+        raise ValueError("ECB и CBC требуют целое число блоков")
+    if mode != ALG_ECB and len(iv) != 16:
+        raise ValueError("IV — 16 байт")
+    chain = bytearray(iv)
+    out = bytearray()
+    offset = 0
+    while offset < len(data):
+        take = min(16, len(data) - offset)
+        block = data[offset : offset + take]
+        if mode == ALG_CTR:
+            gamma = encrypt_block(key, bytes(chain))
+            out.extend(byte ^ gamma[index] for index, byte in enumerate(block))
+            chain = bytearray(_inc_block(bytes(chain)))
+        elif mode == ALG_OFB:
+            gamma = encrypt_block(key, bytes(chain))
+            chain = bytearray(gamma)
+            out.extend(byte ^ gamma[index] for index, byte in enumerate(block))
+        elif mode == ALG_CFB:
+            gamma = bytearray(encrypt_block(key, bytes(chain)))
+            mixed = bytearray(block[index] ^ gamma[index] for index in range(take))
+            out.extend(mixed)
+            if decrypt:
+                gamma[:take] = block
+            else:
+                gamma[:take] = mixed
+            if take < 16:
+                for index in range(take, 16):
+                    gamma[index] = 0
+            chain = gamma
+        elif mode == ALG_CBC:
+            if decrypt:
+                plain = bytearray(decrypt_block(key, block))
+                for index in range(16):
+                    plain[index] ^= chain[index]
+                chain = bytearray(block)
+                out.extend(plain)
+            else:
+                mixed = bytearray(block[index] ^ chain[index] for index in range(16))
+                chain = bytearray(encrypt_block(key, bytes(mixed)))
+                out.extend(chain)
+        elif mode == ALG_ECB:
+            if decrypt:
+                out.extend(decrypt_block(key, block))
+            else:
+                out.extend(encrypt_block(key, block))
+        else:
+            raise ValueError("неизвестный режим")
+        offset += take
+    return bytes(out)
+
+
+def crypt_ctr(key: bytes, iv: bytes, data: bytes) -> bytes:
+    """Гаммирование. Та же функция и шифрует, и расшифровывает."""
+
+    if len(iv) != 16:
+        raise ValueError("счётчик Кузнечика — 16 байт")
+    out = bytearray()
+    counter = iv
+    offset = 0
+    while offset < len(data):
+        gamma = encrypt_block(key, counter)
+        chunk = data[offset : offset + 16]
+        out.extend(byte ^ gamma[index] for index, byte in enumerate(chunk))
+        offset += 16
+        counter = _inc_block(counter)
+    return bytes(out)
+
+
+# Общий пример для сверки с native/kuznyechik.c. Не вектор из стандарта:
+# блок закрывает RFC 7801, а эта строка ловит расхождение двух реализаций режима.
+CTR_SAMPLE_IV = bytes(range(16))
+CTR_SAMPLE_PLAIN = b"config-bound record"
+CTR_SAMPLE_CIPHER = bytes.fromhex("c4c2c6bebc02b9e43c2fadab0df61373c92069")
+
+
+if __name__ == "__main__":
+    if not rfc_vector_matches():
+        raise SystemExit("RFC 7801 mismatch")
+    print(CTR_SAMPLE_CIPHER.hex())

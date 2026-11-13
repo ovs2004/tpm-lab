@@ -65,14 +65,31 @@ SIM-002, SIM-003 и SIM-004 закрыты в Sprint 03 фактическим �
 - **Факт:** ESAPI-модуль 10 PASS / 0 FAIL. Одна PCR-операция через ESAPI (`0x99D`) и FAPI/`tss2` (`0x1C4`). Кузнечик считает программа, ключ seal в TPM. Прогон 8 PASS / 0 FAIL.
 
 ### Кузнечик внутри libtpms
-- **Status:** Planned
-- **Артефакт плана:** `docs/labs/kuznyechik-inside-tpm.md`.
-- **Критерий:** экспериментальный номер виден в `tpm2_getcap algorithms`, один блок `EncryptDecrypt` совпадает с вектором RFC 7801.
+- **Status:** Done (Sprint 05, отдельный образ)
+- **Артефакт:** `infra/libtpms/`, `src/tpm_lab/run_kuznyechik_inside.py`, `docs/labs/kuznyechik-inside-tpm.md`.
+- **Факт:** `TPM2_GetCapability` возвращает локальный номер `0x0024`. Ключ создаёт TPM, документ шифрует `EncryptDecrypt2` в CTR, чужая конфигурация даёт `0x99d`. Режимы CTR, OFB, CBC, CFB, ECB проверены. Прогон: 9 PASS / 0 FAIL. Образ `tpm-lab-pytss` этот шифр не содержит.
 
 ### CLOUD-001 — Проверочная VM с vTPM
 - **Status:** Planned
 - **Описание:** Одна Ubuntu в Google Shielded VM или Azure Trusted Launch. Повторить discovery и, если PCR 16 доступен, seal/unseal. Свой шифр в облачный TPM не добавлять.
 - **Артефакт исследования:** `docs/research/cloud-vtpm.md`.
+
+## Sprint 05 — хранилище
+
+### APP-001 — Хранилище с измерением конфигурации
+- **Status:** Done (Sprint 05)
+- **Артефакт:** `src/tpm_lab/vault.py`, `src/tpm_lab/vault_api.py`, `docs/labs/measured-vault.md`.
+- **Факт:** ключ Кузнечика запечатан к PCR 16. Та же конфигурация открывает документ. Чужая получает `0x99D` на ESAPI и `0x1C4` на FAPI. HTTP: 200 и 403.
+
+### FAPI-OPS — GetRandom, PCR, подпись через tss2
+- **Status:** Done (Sprint 05)
+- **Артефакт:** `src/tpm_lab/fapi_ops.py`.
+- **Факт:** PCR после Extend совпал с независимым SHA-256 и с ESAPI. Подпись принимает FAPI и OpenSSL. `TPM2_Hash` и `GetCapability` у FAPI нет, они остаются в ESAPI.
+
+### KUZ-C — Вторая реализация Кузнечика
+- **Status:** Done (Sprint 05)
+- **Артефакт:** `native/kuznyechik.c`.
+- **Факт:** `kuznyechik-test` и Python печатают один CTR-пример и вектор RFC 7801.
 
 ## Sprint 03 — задачи comparative spike
 

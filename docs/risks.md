@@ -41,3 +41,11 @@
 | R-03 | Процедура reset есть: `infra/vm/run-lab.sh reset && up`. `kill -9` по QEMU портит гостевой dpkg, это не clean reset. |
 | R-04 | PCR 16 через устройство совпал с тем же независимым SHA-256, что и на сокете. |
 | R-11 | Дополнение: `/dev/tpmrm0` не показывает transient handles. Runner использует context file, если `getcap` пуст. |
+
+## Sprint 05 status
+
+| ID | Status after Sprint 05 |
+|---|---|
+| R-06 | Снижен на сокетном стенде: `tss2` выполняет provision, random, PCR, sign, verify и seal. Модуль `tpm2_pytss.FAPI` по-прежнему не импортируется. |
+| R-07 | Снижен для хранилища: ESAPI сохраняет контекст и сбрасывает handle в `finally`. Повторный HTTP-запрос не зависит от прошлого handle. |
+| R-08 | Хранилище собрано из уже проверенных команд. Новый протокол и LUKS не добавлялись. |

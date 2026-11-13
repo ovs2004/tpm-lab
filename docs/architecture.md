@@ -1,7 +1,7 @@
 # Архитектура TPM Lab
 
 **Версия:** 0.1  
-**Статус:** Architecture v0.1 остаётся baseline. Sprint 04 проверил целевой путь QEMU ARM64 + virtual TPM; FAPI/ESAPI comparison ещё не сделан.
+**Статус:** Architecture v0.1 остаётся baseline. Sprint 04 проверил путь QEMU ARM64 + virtual TPM. Sprint 05 собрал хранилище с измерением конфигурации. Образ `tpm-lab-pytss` шифрует документ в процессе и выпускает ключ по PCR. Образ `tpm-lab-kuznyechik` создаёт ключ Кузнечика внутри TPM и шифрует документ командой TPM.
 
 ## 1. Deployment architecture
 

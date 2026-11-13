@@ -33,12 +33,13 @@ macOS Apple Silicon
 
 ## Текущий этап
 
-Выполнены четыре спринта. Целевой путь `Mac -> QEMU -> Ubuntu ARM64 -> /dev/tpmrm0 -> swtpm` поднят и прогнан тем же runner (10 PASS / 0 FAIL). Одна PCR-операция дополнительно сравнена через ESAPI и FAPI. Кузнечик считается программой, ключ запечатан в TPM. Quote и LUKS не реализованы. Встройка Кузнечика в `libtpms` — план следующего шага.
+Выполнены пять спринтов. Целевой путь `Mac -> QEMU -> Ubuntu ARM64 -> /dev/tpmrm0 -> swtpm` поднят и прогнан тем же runner (10 PASS / 0 FAIL). Поверх сокетного стенда собрано хранилище: ключ Кузнечика запечатан к измерению конфигурации, документ шифруется снаружи TPM, те же шаги есть на ESAPI и FAPI, ESAPI-вариант доступен по HTTP (21 PASS / 0 FAIL). Quote и LUKS не реализованы. Отдельный образ `tpm-lab-kuznyechik` создаёт ключ Кузнечика внутри TPM и шифрует документ командой TPM в режиме CTR (9 PASS / 0 FAIL). Образ `tpm-lab-pytss` по-прежнему шифрует в процессе.
 
 - **Sprint 01** — проектный baseline: charter, Architecture v0.1, ТЗ v0.1, backlog, DoD, risks и ADR по Apple Silicon / Linux VM / `swtpm`.
 - **Sprint 02** — ARM64 Docker technical spike с software TPM `swtpm` и общий набор TPM-проверок (10 PASS / 0 FAIL).
 - **Sprint 03** — тот же набор на Microsoft TPM 2.0 Reference Implementation (`ms-tpm-20-ref`) через TCTI `mssim` (снова 10 PASS / 0 FAIL).
 - **Sprint 04** — QEMU ARM64 VM и virtual TPM (10 PASS / 0 FAIL через `/dev/tpmrm0`). Рядом ESAPI на сокете (10 PASS / 0 FAIL), сравнение ESAPI/FAPI на PCR-seal и Кузнечик с ключом в TPM (8 PASS / 0 FAIL).
+- **Sprint 05** — хранилище документа. Образ `tpm-lab-pytss`: ключ запечатан к PCR 16, шифр в процессе, ESAPI, FAPI и HTTP (21 PASS / 0 FAIL). Образ `tpm-lab-kuznyechik`: ключ создаёт TPM, документ шифрует `EncryptDecrypt2` в режиме CTR (9 PASS / 0 FAIL).
 
 Docker-стенды остаются исследовательскими. Демонстрации дальше идут из гостя.
 
@@ -50,7 +51,8 @@ Docker-стенды остаются исследовательскими. Де�
 - [ARM64 Docker + ms-tpm-20-ref](docs/labs/docker-arm64-mssim.md) — [runbook](docs/labs/docker-arm64-mssim-runbook.md) — Sprint 03
 - [QEMU ARM64 + virtual TPM](docs/labs/qemu-arm64-vtpm.md) — [runbook](docs/labs/qemu-arm64-vtpm-runbook.md) — Sprint 04
 - [ESAPI, FAPI и ключ Кузнечика](docs/labs/fapi-esapi-kuznyechik.md)
-- [Дальше: Кузнечик внутри TPM](docs/labs/kuznyechik-inside-tpm.md)
+- [Хранилище с измерением конфигурации](docs/labs/measured-vault.md) — Sprint 05
+- [Кузнечик внутри TPM](docs/labs/kuznyechik-inside-tpm.md) — образ `tpm-lab-kuznyechik`
 - [Облачный vTPM](docs/research/cloud-vtpm.md)
 
 Отчёты спринтов:
@@ -59,6 +61,7 @@ Docker-стенды остаются исследовательскими. Де�
 - [Sprint 02](docs/sprints/sprint-02.md)
 - [Sprint 03](docs/sprints/sprint-03.md)
 - [Sprint 04](docs/sprints/sprint-04.md)
+- [Sprint 05](docs/sprints/sprint-05.md)
 
 ## План на 17 недель
 
@@ -71,7 +74,7 @@ Docker-стенды остаются исследовательскими. Де�
 ## Структура репозитория
 
 ```text
-README.md                  — точка входа для преподавателя
+README.md                  — точка входа
 docs/
   project-charter.md       — цели, scope и критерии успеха
   requirements.md          — функциональные и нефункциональные требования
@@ -87,7 +90,8 @@ infra/
   vm/                      — QEMU ARM64 + swtpm, Sprint 04
   setup/                   — указатель на setup целевой среды
 demos/                     — будущие автоматизированные демонстрации
-src/                       — ESAPI-модуль поверх simulator socket; FAPI ещё нет
+src/                       — ESAPI, FAPI (tss2) и HTTP-хранилище
+native/                    — Кузнечик на C, сверка с Python
 tests/                     — будущие автоматические проверки
 scripts/                   — будущие setup/reset/run scripts
 ```
@@ -119,6 +123,7 @@ scripts/                   — будущие setup/reset/run scripts
 - [Sprint 03](docs/sprints/sprint-03.md)
 - [Sprint 04](docs/sprints/sprint-04.md)
 - [Sprint 04 defense notes](docs/demo-notes/sprint-04-defense.md)
+- [Sprint 05](docs/sprints/sprint-05.md)
 - [ADR-004: TPM simulator strategy](docs/decisions/ADR-004-simulator-strategy.md)
 - [Исследование TPM simulators](docs/research/tpm-simulators-and-tooling.md)
 - [Сравнение с TPM Handbook](docs/research/tpm-handbook-comparison.md)
