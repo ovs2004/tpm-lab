@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Клиент криптомодуля</title>
+  <style>
+    :root {
+      --paper: #efe7d8;
+      --card: #f7f1e6;
+      --ink: #1c1915;
+      --muted: #5e564c;
+      --line: #d9cdb8;
+      --seal: #8c3d2f;
+      --seal-deep: #6d2e23;
+      --brass: #8a6232;
+      --ok: #1e6b45;
+      --bad: #8d2c2c;
+      --log: #171512;
+      --log-ink: #efe2c6;
+      --log-dim: #a89878;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 500px at 10% -10%, #f6f0e4, transparent 55%),
+        var(--paper);
+      font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      align-items: flex-end;
+      padding: 28px 36px 18px;
+      border-bottom: 1px solid var(--line);
+    }
+    .mark {
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-size: 12px;
+      color: var(--brass);
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+    h1 { margin: 6px 0 0; font-size: 34px; font-weight: 500; letter-spacing: -0.02em; }
+    .lede { margin: 8px 0 0; max-width: 640px; color: var(--muted); line-height: 1.45; }
+    .lamp {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      min-width: 240px;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #b7aa96; flex: none; }
+    .dot.on { background: var(--ok); box-shadow: 0 0 0 4px rgba(30, 107, 69, 0.15); }
+    .dot.off { background: var(--bad); }
+    main {
+      display: grid;
+      grid-template-columns: minmax(320px, 440px) 1fr;
+      gap: 28px;
+      padding: 28px 36px 48px;
+    }
+    form, .journal {
+      background: var(--card);
+      border: 1px solid var(--line);
+      padding: 22px;
+    }
+    label.field { display: block; margin-bottom: 16px; }
+    .field span, .choice-title, .journal h2 {
+      display: block;
+      margin-bottom: 8px;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--brass);
+    }
+    input[type="file"] {
+      width: 100%;
+      padding: 12px;
+      border: 1px dashed var(--line);
+      background: #fffdf8;
+      font: 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+    .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .choices label {
+      display: block;
+      padding: 12px;
+      border: 1px solid var(--line);
+      background: #fffdf8;
+      cursor: pointer;
+    }
+    .choices input { margin-right: 8px; }
+    .choices strong { display: block; font-weight: 600; }
+    .choices small { color: var(--muted); }
+    .choices label:has(input:checked) { border-color: var(--seal); background: #f8ebe4; }
+    .mode {
+      margin: 4px 0 18px;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    button {
+      border: 0;
+      padding: 12px 16px;
+      font: 16px/1 "Iowan Old Style", Palatino, Georgia, serif;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .primary { background: var(--seal); color: #fffaf4; }
+    .primary:hover:not(:disabled) { background: var(--seal-deep); }
+    .ghost { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
+    .danger { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
+    .journal { background: var(--log); color: var(--log-ink); min-height: 520px; }
+    .journal h2 { color: #c6a36a; }
+    .status-line {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--log-dim);
+    }
+    .plate {
+      margin: 0 0 16px;
+      padding: 14px 16px;
+      border-left: 4px solid var(--bad);
+      background: #2a1816;
+    }
+    .plate b { display: block; font-size: 28px; color: #f1c7c0; letter-spacing: 0.04em; }
+    .plate p { margin: 6px 0 0; }
+    .step {
+      display: grid;
+      grid-template-columns: 36px 1fr;
+      gap: 10px;
+      padding: 12px 0;
+      border-top: 1px solid #322c26;
+    }
+    .step .n { color: #c6a36a; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .step h3 { margin: 0 0 4px; font-size: 18px; font-weight: 500; }
+    .cmd, .detail { margin: 0; color: var(--log-dim); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.45; }
+    .rc { margin: 6px 0; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .rc.good { color: #b7d7a8; }
+    .rc.bad { color: #f0b4ae; }
+    .file-row, .doc {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid #322c26;
+    }
+    a.file {
+      color: #f3d7a1;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+    }
+    pre {
+      margin: 8px 0 0;
+      white-space: pre-wrap;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .empty { color: var(--log-dim); }
+    @media (max-width: 900px) {
+      header, main { padding-left: 16px; padding-right: 16px; }
+      main { grid-template-columns: 1fr; }
+      h1 { font-size: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div class="mark">TPM · swtpm · PCR 16</div>
+      <h1>Клиент криптомодуля</h1>
+      <p class="lede">Документ закрывается на этой машине. Ключ создаёт TPM и в браузер не приходит: в бандле его нет, рядом с файлами он не лежит.</p>
+    </div>
+    <div class="lamp" id="lamp"><span class="dot" id="dot"></span><span id="health">модуль не опрошен</span></div>
+  </header>
+  <main>
+    <form id="desk">
+      <label class="field">
+        <span>Файл конфигурации</span>
+        <input id="config" type="file" required>
+      </label>
+      <label class="field">
+        <span>Файл документа</span>
+        <input id="document" type="file" required>
+      </label>
+      <div class="choice-title">Шифр</div>
+      <div class="choices">
+        <label>
+          <input type="radio" name="cipher" value="kuznyechik" checked>
+          <strong>Кузнечик</strong>
+          <small>блок 128 бит, ключ 256 бит</small>
+        </label>
+        <label>
+          <input type="radio" name="cipher" value="magma">
+          <strong>Магма</strong>
+          <small>блок 64 бита, ключ 256 бит</small>
+        </label>
+      </div>
+      <p class="mode">Режим фиксирован: CTR. Открытие берёт выбранный сейчас файл конфигурации и бандл последнего закрытия.</p>
+      <div class="actions">
+        <button class="primary" id="close" type="submit">Закрыть</button>
+        <button class="ghost" id="open" type="button" disabled>Открыть</button>
+        <button class="danger" id="tamper" type="button" disabled>Подменить байт и открыть</button>
+      </div>
+    </form>
+    <section class="journal" aria-live="polite">
+      <h2>Журнал запроса</h2>
+      <div class="status-line"><span id="http">ожидание</span><span id="summary"></span></div>
+      <div id="error"></div>
+      <div id="steps" class="empty">Здесь появятся команды TPM и коды ответов: измерение PCR, создание ключа, шифрование, подпись квитанции.</div>
+      <div id="download"></div>
+      <div id="result"></div>
+    </section>
+  </main>
+  <script>
+    const health = document.querySelector("#health");
+    const dot = document.querySelector("#dot");
+    const steps = document.querySelector("#steps");
+    const errorBox = document.querySelector("#error");
+    const download = document.querySelector("#download");
+    const result = document.querySelector("#result");
+    const httpLine = document.querySelector("#http");
+    const summary = document.querySelector("#summary");
+    const openBtn = document.querySelector("#open");
+    const tamperBtn = document.querySelector("#tamper");
+    let saved = null;
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[ch]));
+    }
+
+    function renderJournal(items) {
+      if (!items || !items.length) {
+        steps.className = "empty";
+        steps.textContent = "Журнал пуст.";
+        return;
+      }
+      steps.className = "";
+      steps.innerHTML = items.map((item, index) => {
+        const rc = item.rc || "";
+        const good = rc === "0x00000000" || rc === "совпала";
+        return `<article class="step">
+          <div class="n">${String(index + 1).padStart(2, "0")}</div>
+          <div>
+            <h3>${escapeHtml(item.title || "")}</h3>
+            <p class="cmd">${escapeHtml(item.command || "")}</p>
+            <p class="rc ${good ? "good" : "bad"}">код ответа ${escapeHtml(rc)}</p>
+            <p class="detail">${escapeHtml(item.detail || "")}</p>
+          </div>
+        </article>`;
+      }).join("");
+    }
+
+    function explain(status, payload) {
+      if (status === 403) {
+        return `Конфигурация не совпала с PCR 16. TPM вернул ${payload.rc || "ошибку политики"}, документ не открыт.`;
+      }
+      if (status === 422 && payload.error === "receipt") {
+        return "Шифртекст не сходится с квитанцией. Документ не возвращён.";
+      }
+      return payload.detail || payload.error || "запрос отклонён";
+    }
+
+    function showPayload(status, payload) {
+      httpLine.textContent = `HTTP ${status}`;
+      renderJournal(payload.journal);
+      if (status >= 400) {
+        errorBox.innerHTML = `<div class="plate"><b>${status}${payload.rc ? " · " + escapeHtml(payload.rc) : ""}</b><p>${escapeHtml(explain(status, payload))}</p></div>`;
+        result.innerHTML = "";
+        return;
+      }
+      errorBox.innerHTML = "";
+    }
+
+    async function refreshHealth() {
+      try {
+        const response = await fetch("/v1/health");
+        const payload = await response.json();
+        if (response.ok && payload.tpm === "ok") {
+          dot.className = "dot on";
+          const ciphers = (payload.ciphers || []).join(", ");
+          health.textContent = `TPM отвечает · GetRandom ${payload.random_bytes} байт · ${payload.mode} · ${ciphers}`;
+        } else {
+          dot.className = "dot off";
+          health.textContent = "TPM не ответил";
+        }
+      } catch (error) {
+        dot.className = "dot off";
+        health.textContent = "нет связи с сервисом";
+      }
+    }
+
+    function bundleSummary(bundle) {
+      if (!bundle) return "";
+      const cipherBytes = bundle.ciphertext ? Math.floor(bundle.ciphertext.length * 3 / 4) : 0;
+      return `${bundle.cipher || "kuznyechik"} · ${bundle.mode || "ctr"} · PCR ${bundle.pcr} · шифртекст ~${cipherBytes} байт · ключа нет`;
+    }
+
+    function flipCiphertext(bundle) {
+      const copy = JSON.parse(JSON.stringify(bundle));
+      const raw = Uint8Array.from(atob(copy.ciphertext), (ch) => ch.charCodeAt(0));
+      if (!raw.length) throw new Error("шифртекст пуст");
+      raw[0] ^= 1;
+      let text = "";
+      raw.forEach((byte) => { text += String.fromCharCode(byte); });
+      copy.ciphertext = btoa(text);
+      return copy;
+    }
+
+    async function postForm(path, body) {
+      const response = await fetch(path, { method: "POST", body });
+      const payload = await response.json();
+      showPayload(response.status, payload);
+      return { response, payload };
+    }
+
+    document.querySelector("#desk").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const config = document.querySelector("#config").files[0];
+      const documentFile = document.querySelector("#document").files[0];
+      if (!config || !documentFile) return;
+      const cipher = document.querySelector("input[name=cipher]:checked").value;
+      const body = new FormData();
+      body.append("config", config);
+      body.append("document", documentFile);
+      body.append("cipher", cipher);
+      openBtn.disabled = true;
+      tamperBtn.disabled = true;
+      download.innerHTML = "";
+      result.innerHTML = "";
+      summary.textContent = "";
+      const { response, payload } = await postForm("/v1/protect", body);
+      if (!response.ok) return;
+      saved = payload.bundle;
+      summary.textContent = bundleSummary(saved);
+      openBtn.disabled = false;
+      tamperBtn.disabled = false;
+      if (payload.ciphertext_url) {
+        download.innerHTML = `<div class="file-row"><a class="file" href="${escapeHtml(payload.ciphertext_url)}">Скачать шифртекст</a></div>`;
+      }
+    });
+
+    async function openBundle(bundle) {
+      const config = document.querySelector("#config").files[0];
+      if (!config || !bundle) return;
+      const body = new FormData();
+      body.append("config", config);
+      body.append("bundle", new Blob([JSON.stringify(bundle)], { type: "application/json" }), "bundle.json");
+      const { response, payload } = await postForm("/v1/open", body);
+      if (!response.ok) return;
+      const text = payload.document || "";
+      const href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      result.innerHTML = `<div class="doc"><div class="choice-title" style="color:#c6a36a">Документ</div><pre>${escapeHtml(text)}</pre><p><a class="file" href="${href}" download="document.txt">Скачать документ</a></p></div>`;
+    }
+
+    openBtn.addEventListener("click", () => openBundle(saved));
+    tamperBtn.addEventListener("click", () => {
+      if (!saved) return;
+      openBundle(flipCiphertext(saved));
+    });
+    refreshHealth();
+  </script>
+</body>
+</html>

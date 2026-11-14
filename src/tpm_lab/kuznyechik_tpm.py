@@ -88,13 +88,13 @@ def response_code(response: bytes) -> int:
     return struct.unpack(">I", response[6:10])[0]
 
 
-def load_external(key: bytes) -> int:
+def load_external(key: bytes, alg: int = ALG) -> int:
     if len(key) != 32:
-        raise ValueError("ключ Кузнечика — 32 байта")
+        raise ValueError("симметричный ключ — 32 байта")
     seed = bytes(32)
     unique = hashlib.sha256(seed + key).digest()
     sensitive = u16(SYMCIPHER) + tpm2b(b"") + tpm2b(seed) + tpm2b(key)
-    parameters = u16(ALG) + u16(256) + u16(ALG_NULL)
+    parameters = u16(alg) + u16(256) + u16(ALG_NULL)
     public = (
         u16(SYMCIPHER)
         + u16(SHA256)
@@ -163,7 +163,7 @@ def parameter_area(response: bytes) -> bytes:
     return response[14 : 14 + size]
 
 
-def create_key(parent: int, policy: bytes) -> tuple[bytes, bytes]:
+def create_key(parent: int, policy: bytes, alg: int = ALG) -> tuple[bytes, bytes]:
     """TPM2_Create. sensitive.data пустой: ключ порождает TPM."""
 
     if len(policy) != 32:
@@ -174,7 +174,7 @@ def create_key(parent: int, policy: bytes) -> tuple[bytes, bytes]:
         + u16(SHA256)
         + u32(ORIGIN_KEY)
         + tpm2b(policy)
-        + u16(ALG)
+        + u16(alg)
         + u16(256)
         + u16(ALG_NULL)
         + tpm2b(b"")
@@ -232,11 +232,19 @@ def policy_session_auth() -> bytes:
     return u32(session) + tpm2b(nonce) + bytes([0]) + tpm2b(b"")
 
 
-def crypt_buffer(handle: int, mode: int, iv: bytes, data: bytes, decrypt: bool, auth) -> bytes:
+def crypt_buffer(
+    handle: int,
+    mode: int,
+    iv: bytes,
+    data: bytes,
+    decrypt: bool,
+    auth,
+    block: int = 16,
+) -> bytes:
     """Один или несколько EncryptDecrypt2. auth() даёт сессию на каждый кусок."""
 
-    if len(iv) != 16:
-        raise ValueError("IV — 16 байт")
+    if mode != ECB and len(iv) != block:
+        raise ValueError(f"IV — {block} байт")
     if not data:
         return b""
     out = bytearray()
@@ -260,9 +268,9 @@ def crypt_buffer(handle: int, mode: int, iv: bytes, data: bytes, decrypt: bool, 
                 except Exception:
                     pass
             raise
-        block, next_offset = take_tpm2b(area, 0)
+        out_blob, next_offset = take_tpm2b(area, 0)
         iv_out, _next = take_tpm2b(area, next_offset)
-        out.extend(block[2:])
+        out.extend(out_blob[2:])
         if mode != ECB:
             cursor = iv_out[2:]
         offset += len(chunk)

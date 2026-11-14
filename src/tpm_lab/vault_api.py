@@ -2,9 +2,12 @@
 
 Сервис нужен там, где секрет приложения нельзя держать в файле рядом с
 конфигурацией. Клиент передаёт конфигурацию и документ. В ответ приходит
-бандл: шифртекст Кузнечика, запечатанный ключ и подпись квитанции.
+бандл: шифртекст, запечатанный объект ключа и подпись квитанции.
 Повторное открытие с той же конфигурацией возвращает документ. Другая
 конфигурация получает отказ policy от TPM.
+
+На образе с шифром внутри TPM в запросе можно выбрать kuznyechik или
+magma. Режим остаётся CTR. Сырые 32 байта ключа в ответ не входят.
 
 Запуск внутри образа, где уже поднят swtpm:
 
@@ -15,14 +18,18 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 from tpm_lab.vault import IntegrityError, MeasuredVault, PolicyRejected, VaultError, connect
 
 MAX_BODY = 1_000_000
 MAX_DOCUMENT = 65_536
+PAGE = Path(__file__).with_name("vault_page.html")
+CIPHERS = ("kuznyechik", "magma")
 
 
 def _document_from_request(payload: dict) -> bytes:
@@ -53,15 +60,89 @@ def _config_from_request(payload: dict) -> bytes:
     return config.encode()
 
 
-def make_handler(vault: MeasuredVault):
+def _cipher_from_request(payload: dict, vault) -> str:
+    cipher = payload.get("cipher", "kuznyechik")
+    if not isinstance(cipher, str) or cipher not in CIPHERS:
+        raise VaultError("cipher must be kuznyechik or magma")
+    if cipher == "magma" and not getattr(vault, "supports_magma", False):
+        raise VaultError("cipher is not available")
+    return cipher
+
+
+def _boundary(content_type: str) -> bytes:
+    marker = "boundary="
+    if marker not in content_type:
+        raise VaultError("multipart boundary is missing")
+    value = content_type.split(marker, 1)[1].strip()
+    if value.startswith('"'):
+        value = value[1 : value.find('"', 1)]
+    else:
+        value = value.split(";", 1)[0].strip()
+    if not value:
+        raise VaultError("multipart boundary is missing")
+    try:
+        return value.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise VaultError("multipart boundary is missing") from exc
+
+
+def _multipart(content_type: str, body: bytes) -> dict[str, dict]:
+    boundary = _boundary(content_type)
+    fields: dict[str, dict] = {}
+    for part in body.split(b"--" + boundary):
+        if part in (b"", b"--", b"--\r\n") or part.startswith(b"--"):
+            continue
+        if part.startswith(b"\r\n"):
+            part = part[2:]
+        if part.endswith(b"\r\n"):
+            part = part[:-2]
+        head, sep, data = part.partition(b"\r\n\r\n")
+        if not sep:
+            continue
+        name = ""
+        filename = ""
+        for line in head.decode("utf-8", "replace").split("\r\n"):
+            if "content-disposition" not in line.lower():
+                continue
+            for piece in line.split(";"):
+                piece = piece.strip()
+                if piece.startswith("name="):
+                    name = piece.split("=", 1)[1].strip().strip('"')
+                elif piece.startswith("filename="):
+                    filename = piece.split("=", 1)[1].strip().strip('"')
+        if name:
+            fields[name] = {"filename": filename, "data": data}
+    return fields
+
+
+def _require_bytes(fields: dict, name: str) -> bytes:
+    field = fields.get(name)
+    if field is None or not field["data"]:
+        raise VaultError(f"{name} is missing")
+    return field["data"]
+
+
+def make_handler(vault):
     class Handler(BaseHTTPRequestHandler):
         server_version = "tpm-lab-vault/1"
+        files: dict[str, bytes] = {}
 
         def log_message(self, fmt: str, *args) -> None:
             print(f"[api] {self.address_string()} {fmt % args}")
 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
+            if path in ("/", "/index.html"):
+                self._send_page()
+                return
+            if path.startswith("/v1/ciphertext/"):
+                token = path.removeprefix("/v1/ciphertext/")
+                blob = self.files.get(token)
+                if blob is None or "/" in token:
+                    self._send(404, {"error": "not-found"})
+                    return
+                self._send_file(blob, "ciphertext.bin")
+                return
             if path != "/v1/health":
                 self._send(404, {"error": "not-found"})
                 return
@@ -75,43 +156,111 @@ def make_handler(vault: MeasuredVault):
             if len(sample) != 16:
                 self._send(503, {"error": "tpm-unavailable"})
                 return
-            self._send(200, {"tpm": "ok", "random_bytes": 16})
+            ciphers = ["kuznyechik", "magma"] if getattr(vault, "supports_magma", False) else ["kuznyechik"]
+            self._send(200, {"tpm": "ok", "random_bytes": 16, "mode": "ctr", "ciphers": ciphers})
 
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
+            if hasattr(vault, "journal"):
+                vault.journal = []
             try:
-                payload = self._read_json()
                 if path == "/v1/protect":
-                    config = _config_from_request(payload)
-                    document = _document_from_request(payload)
-                    bundle = vault.protect(config, document)
-                    self._send(200, {"bundle": bundle})
+                    config, document, cipher = self._protect_input()
+                    bundle = self._protect(config, document, cipher)
+                    payload = {"bundle": bundle}
+                    journal = list(getattr(vault, "journal", []) or [])
+                    if journal:
+                        payload["journal"] = journal
+                        raw = __import__("base64").b64decode(bundle["ciphertext"])
+                        payload["ciphertext_url"] = self._store_ciphertext(raw)
+                    self._send(200, payload)
                     return
                 if path == "/v1/open":
-                    config = _config_from_request(payload)
-                    bundle = payload.get("bundle")
-                    if not isinstance(bundle, dict):
-                        raise VaultError("bundle must be an object")
+                    config, bundle = self._open_input()
                     document = vault.open(config, bundle)
-                    self._send(200, {"document": document.decode()})
+                    payload = {"document": document.decode()}
+                    journal = list(getattr(vault, "journal", []) or [])
+                    if journal:
+                        payload["journal"] = journal
+                    self._send(200, payload)
                     return
                 self._send(404, {"error": "not-found"})
             except PolicyRejected as exc:
-                self._send(exc.status, {"error": exc.code, "rc": str(exc)})
+                self._send(exc.status, self._with_journal({"error": exc.code, "rc": str(exc)}))
             except IntegrityError as exc:
-                self._send(exc.status, {"error": exc.code})
+                self._send(exc.status, self._with_journal({"error": exc.code}))
             except VaultError as exc:
-                self._send(exc.status, {"error": exc.code, "detail": str(exc)})
+                self._send(exc.status, self._with_journal({"error": exc.code, "detail": str(exc)}))
             except UnicodeDecodeError:
-                self._send(422, {"error": "document-is-not-utf8"})
+                self._send(422, self._with_journal({"error": "document-is-not-utf8"}))
             except Exception as exc:
-                self._send(500, {"error": "tpm-error", "detail": str(exc)})
+                self._send(500, self._with_journal({"error": "tpm-error", "detail": str(exc)}))
 
-        def _read_json(self) -> dict:
+        def _protect(self, config: bytes, document: bytes, cipher: str):
+            if getattr(vault, "supports_magma", False):
+                return vault.protect(config, document, cipher)
+            return vault.protect(config, document)
+
+        def _protect_input(self) -> tuple[bytes, bytes, str]:
+            content_type = self.headers.get("Content-Type", "")
+            if content_type.startswith("multipart/form-data"):
+                fields = _multipart(content_type, self._read_body())
+                config = _require_bytes(fields, "config")
+                document = _require_bytes(fields, "document")
+                if len(document) > MAX_DOCUMENT:
+                    raise VaultError("document is too large")
+                cipher = "kuznyechik"
+                if "cipher" in fields and fields["cipher"]["data"]:
+                    cipher = fields["cipher"]["data"].decode().strip()
+                return config, document, _cipher_from_request({"cipher": cipher}, vault)
+            payload = self._read_json()
+            return (
+                _config_from_request(payload),
+                _document_from_request(payload),
+                _cipher_from_request(payload, vault),
+            )
+
+        def _open_input(self) -> tuple[bytes, dict]:
+            content_type = self.headers.get("Content-Type", "")
+            if content_type.startswith("multipart/form-data"):
+                fields = _multipart(content_type, self._read_body())
+                config = _require_bytes(fields, "config")
+                raw = _require_bytes(fields, "bundle")
+                try:
+                    bundle = json.loads(raw.decode())
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise VaultError("bundle is not json") from exc
+                if not isinstance(bundle, dict):
+                    raise VaultError("bundle must be an object")
+                return config, bundle
+            payload = self._read_json()
+            config = _config_from_request(payload)
+            bundle = payload.get("bundle")
+            if not isinstance(bundle, dict):
+                raise VaultError("bundle must be an object")
+            return config, bundle
+
+        def _with_journal(self, payload: dict) -> dict:
+            journal = list(getattr(vault, "journal", []) or [])
+            if journal:
+                payload = {**payload, "journal": journal}
+            return payload
+
+        def _store_ciphertext(self, raw: bytes) -> str:
+            token = secrets.token_urlsafe(16)
+            self.files[token] = raw
+            while len(self.files) > 32:
+                self.files.pop(next(iter(self.files)))
+            return f"/v1/ciphertext/{token}"
+
+        def _read_body(self) -> bytes:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > MAX_BODY:
                 raise VaultError("unexpected body length")
-            raw = self.rfile.read(length)
+            return self.rfile.read(length)
+
+        def _read_json(self) -> dict:
+            raw = self._read_body()
             try:
                 payload = json.loads(raw.decode())
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -120,11 +269,33 @@ def make_handler(vault: MeasuredVault):
                 raise VaultError("body must be a json object")
             return payload
 
+        def _send_page(self) -> None:
+            if not PAGE.is_file():
+                self._send(500, {"error": "page-missing"})
+                return
+            body = PAGE.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_file(self, body: bytes, name: str) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
         def _send(self, status: int, payload: dict) -> None:
-            body = json.dumps(payload).encode()
+            body = json.dumps(payload, ensure_ascii=False).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
 

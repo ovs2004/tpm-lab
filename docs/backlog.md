@@ -64,6 +64,11 @@ SIM-002, SIM-003 и SIM-004 закрыты в Sprint 03 фактическим �
 - **Артефакт:** `src/tpm_lab/`, `docs/labs/fapi-esapi-kuznyechik.md`.
 - **Факт:** ESAPI-модуль 10 PASS / 0 FAIL. Одна PCR-операция через ESAPI (`0x99D`) и FAPI/`tss2` (`0x1C4`). Кузнечик считает программа, ключ seal в TPM. Прогон 8 PASS / 0 FAIL.
 
+### Магма внутри libtpms и клиент модуля
+- **Status:** Done (Sprint 06, образ `tpm-lab-kuznyechik`)
+- **Артефакт:** `native/magma.c`, `infra/libtpms/apply_magma.py`, `src/tpm_lab/vault_page.html`.
+- **Факт:** локальный номер `0x0011`. Контрольный блок ГОСТ Р 34.12-2015 `4ee901e5c2d8ca3d`. Режимы CTR, OFB, CBC, CFB, ECB. Страница закрывает и открывает документ, показывает журнал TPM. Образ `tpm-lab-pytss` этот шифр не содержит.
+
 ### Кузнечик внутри libtpms
 - **Status:** Done (Sprint 05, отдельный образ)
 - **Артефакт:** `infra/libtpms/`, `src/tpm_lab/run_kuznyechik_inside.py`, `docs/labs/kuznyechik-inside-tpm.md`.

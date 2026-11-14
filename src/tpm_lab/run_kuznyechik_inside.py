@@ -16,8 +16,11 @@ from tpm2_pytss import TPM2_CAP
 from tpm_lab.inside_vault import InsideVault
 from tpm_lab.kuznyechik import ALG_CBC, ALG_CFB, ALG_CTR, ALG_ECB, ALG_OFB, RFC_KEY, RFC_PLAIN, crypt_mode
 from tpm_lab.kuznyechik_tpm import ALG, crypt_buffer, flush_context, load_external, password_session
+from tpm_lab.magma import ALG as MAGMA
+from tpm_lab.magma import GOST_CIPHER, GOST_KEY, GOST_PLAIN
+from tpm_lab.magma import crypt_mode as magma_mode
 from tpm_lab.ops import open_esapi
-from tpm_lab.vault import PolicyRejected
+from tpm_lab.vault import IntegrityError, PolicyRejected
 
 PASS = 0
 FAIL = 0
@@ -33,6 +36,111 @@ def bad(message: str) -> None:
     global FAIL
     print(f"[FAIL] {message}")
     FAIL += 1
+
+
+def run_magma() -> bool:
+    """Контрольный блок и круговой тест режимов. Счётчик Кузнечика не трогает."""
+
+    passed = 0
+    failed = 0
+
+    def yes(message: str) -> None:
+        nonlocal passed
+        print(f"[PASS] {message}")
+        passed += 1
+
+    def no(message: str) -> None:
+        nonlocal failed
+        print(f"[FAIL] {message}")
+        failed += 1
+
+    print("MAGMA INSIDE TPM")
+    ectx = open_esapi()
+    try:
+        _more, data = ectx.get_capability(TPM2_CAP.ALGS, 0, 80)
+        found = any(int(item.alg) == MAGMA for item in data.data.algorithms)
+    finally:
+        ectx.close()
+    if found:
+        yes(f"GetCapability lists local algorithm id {MAGMA:#06x}")
+    else:
+        no(f"{MAGMA:#06x} is absent from GetCapability")
+
+    modes = (
+        ("CTR", ALG_CTR),
+        ("OFB", ALG_OFB),
+        ("CBC", ALG_CBC),
+        ("CFB", ALG_CFB),
+        ("ECB", ALG_ECB),
+    )
+    try:
+        handle = load_external(GOST_KEY, MAGMA)
+        try:
+            block = crypt_buffer(handle, ALG_ECB, b"", GOST_PLAIN, False, password_session, 8)
+            back = crypt_buffer(handle, ALG_ECB, b"", block, True, password_session, 8)
+            if block == GOST_CIPHER and back == GOST_PLAIN:
+                yes("control block matches GOST R 34.12-2015")
+            else:
+                no(f"control block {block.hex()}")
+            iv = bytes(range(8))
+            sample = bytes(range(24))
+            for name, mode in modes:
+                expect = magma_mode(mode, GOST_KEY, iv, sample)
+                cipher = crypt_buffer(handle, mode, iv, sample, False, password_session, 8)
+                plain = crypt_buffer(handle, mode, iv, cipher, True, password_session, 8)
+                if cipher == expect and plain == sample:
+                    yes(f"TPM2_EncryptDecrypt2 {name} matches and round-trips")
+                else:
+                    no(f"{name} cipher={cipher.hex()} plain_ok={plain == sample}")
+        finally:
+            flush_context(handle)
+        ectx = open_esapi()
+        try:
+            vault = InsideVault(ectx)
+            config = b"service=personnel\nrecord=employee-card\nversion=1\n"
+            document = "Карточка сотрудника\nФамилия: Соколова\nТабельный номер: 1042\n".encode()
+            bundle = vault.protect(config, document, "magma")
+            raw_cipher = __import__("base64").b64decode(bundle["ciphertext"])
+            titles = [item["title"] for item in vault.journal]
+            if (
+                document in raw_cipher
+                or "key" in bundle
+                or bundle.get("cipher") != "magma"
+                or bundle.get("mode") != "ctr"
+                or titles[:4] != ["Измерение PCR 16", "Создание ключа", "Шифрование", "Подпись квитанции"]
+            ):
+                no("magma protect exposed a key or skipped a TPM step")
+            else:
+                yes("magma protect returns ciphertext from a TPM-created key")
+            if vault.open(config, bundle) == document:
+                yes("magma open decrypts inside the TPM for the same config")
+            else:
+                no("magma open returned unexpected bytes")
+            try:
+                vault.open(b"service=personnel\nrecord=employee-card\nversion=2\n", bundle)
+                no("magma wrong config was accepted")
+            except PolicyRejected as exc:
+                yes(f"magma wrong config is rejected with {exc}")
+            damaged = dict(bundle)
+            flipped = bytearray(raw_cipher)
+            flipped[0] ^= 0x01
+            damaged["ciphertext"] = __import__("base64").b64encode(bytes(flipped)).decode()
+            try:
+                vault.open(config, damaged)
+                no("magma tampered ciphertext was accepted")
+            except IntegrityError:
+                yes("magma tampered ciphertext is rejected")
+        finally:
+            ectx.close()
+    except Exception as exc:
+        no(str(exc))
+
+    print("-" * 60)
+    print(f"MAGMA PASS checks: {passed}")
+    print(f"MAGMA FAIL checks: {failed}")
+    ok = failed == 0 and passed == 11
+    print("MAGMA INSIDE TPM: PASS" if ok else "MAGMA INSIDE TPM: FAIL")
+    return ok
 
 
 def main() -> int:
@@ -100,11 +208,10 @@ def main() -> int:
     print("-" * 60)
     print(f"PASS checks: {PASS}")
     print(f"FAIL checks: {FAIL}")
-    if FAIL == 0 and PASS == 9:
-        print("KUZNYECHIK INSIDE TPM: PASS")
-        return 0
-    print("KUZNYECHIK INSIDE TPM: FAIL")
-    return 1
+    kuz_ok = FAIL == 0 and PASS == 9
+    print("KUZNYECHIK INSIDE TPM: PASS" if kuz_ok else "KUZNYECHIK INSIDE TPM: FAIL")
+    mag_ok = run_magma()
+    return 0 if kuz_ok and mag_ok else 1
 
 
 if __name__ == "__main__":

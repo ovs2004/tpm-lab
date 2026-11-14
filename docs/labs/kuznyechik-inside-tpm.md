@@ -73,3 +73,6 @@ docker run --rm -p 8765:8765 --entrypoint python3 tpm-lab-kuznyechik -m tpm_lab.
 
 Тела `/v1/protect` и `/v1/open` те же, что у образа `tpm-lab-pytss`.
 Профиль FAPI и гостевой `/dev/tpmrm0` к этой сборке не привязаны.
+
+В том же образе рядом с Кузнечиком собрана Магма. Страница клиента
+и номер `0x0011` описаны в [Магма и клиент модуля](magma-and-client.md).
