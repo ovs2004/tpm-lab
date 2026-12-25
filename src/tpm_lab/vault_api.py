@@ -7,7 +7,9 @@
 конфигурация получает отказ policy от TPM.
 
 На образе с шифром внутри TPM в запросе можно выбрать kuznyechik или
-magma. Режим остаётся CTR. Сырые 32 байта ключа в ответ не входят.
+magma и режим ctr, ofb, cbc, cfb, ecb. Открытие берёт режим из бандла.
+Сырые 32 байта ключа в ответ не входят. Документ возвращается байтами:
+текст показывается как UTF-8 или Windows-1251, картинка остаётся картинкой.
 
 Запуск внутри образа, где уже поднят swtpm:
 
@@ -24,12 +26,25 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from tpm_lab.present import present_document
 from tpm_lab.vault import IntegrityError, MeasuredVault, PolicyRejected, VaultError, connect
 
-MAX_BODY = 1_000_000
+MAX_BODY = 2_000_000
 MAX_DOCUMENT = 65_536
 PAGE = Path(__file__).with_name("vault_page.html")
+SAMPLES = Path(__file__).resolve().parents[2] / "demos" / "samples"
 CIPHERS = ("kuznyechik", "magma")
+MODES = ("ctr", "ofb", "cbc", "cfb", "ecb")
+SAMPLE_TYPES = {
+    "personnel-config.txt": "text/plain; charset=utf-8",
+    "personnel-config-v2.txt": "text/plain; charset=utf-8",
+    "ledger-config.txt": "text/plain; charset=utf-8",
+    "ledger-config-v2.txt": "text/plain; charset=utf-8",
+    "zayavka.txt": "text/plain; charset=utf-8",
+    "zapiska-cp1251.txt": "text/plain; charset=windows-1251",
+    "db-secret.txt": "text/plain; charset=utf-8",
+    "scan.png": "image/png",
+}
 
 
 def _document_from_request(payload: dict) -> bytes:
@@ -67,6 +82,23 @@ def _cipher_from_request(payload: dict, vault) -> str:
     if cipher == "magma" and not getattr(vault, "supports_magma", False):
         raise VaultError("cipher is not available")
     return cipher
+
+
+def _mode_from_request(payload: dict) -> str:
+    mode = payload.get("mode", "ctr")
+    if not isinstance(mode, str):
+        raise VaultError("mode must be ctr, ofb, cbc, cfb or ecb")
+    mode = mode.strip().lower()
+    if mode not in MODES:
+        raise VaultError("mode must be ctr, ofb, cbc, cfb or ecb")
+    return mode
+
+
+def _safe_name(name: str) -> str:
+    cleaned = name.replace("\\", "/").split("/")[-1].strip()
+    if not cleaned or cleaned in {".", ".."}:
+        return "document.bin"
+    return cleaned[:180]
 
 
 def _boundary(content_type: str) -> bytes:
@@ -143,6 +175,21 @@ def make_handler(vault):
                     return
                 self._send_file(blob, "ciphertext.bin")
                 return
+            if path.startswith("/samples/"):
+                name = path.removeprefix("/samples/")
+                mime = SAMPLE_TYPES.get(name)
+                sample = SAMPLES / name if mime else None
+                if sample is None or not sample.is_file():
+                    self._send(404, {"error": "not-found"})
+                    return
+                body = sample.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path != "/v1/health":
                 self._send(404, {"error": "not-found"})
                 return
@@ -156,8 +203,19 @@ def make_handler(vault):
             if len(sample) != 16:
                 self._send(503, {"error": "tpm-unavailable"})
                 return
-            ciphers = ["kuznyechik", "magma"] if getattr(vault, "supports_magma", False) else ["kuznyechik"]
-            self._send(200, {"tpm": "ok", "random_bytes": 16, "mode": "ctr", "ciphers": ciphers})
+            inside = bool(getattr(vault, "supports_magma", False))
+            ciphers = ["kuznyechik", "magma"] if inside else ["kuznyechik"]
+            modes = list(MODES) if inside else ["ctr"]
+            self._send(
+                200,
+                {
+                    "tpm": "ok",
+                    "random_bytes": 16,
+                    "mode": "ctr",
+                    "ciphers": ciphers,
+                    "modes": modes,
+                },
+            )
 
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
@@ -165,20 +223,25 @@ def make_handler(vault):
                 vault.journal = []
             try:
                 if path == "/v1/protect":
-                    config, document, cipher = self._protect_input()
-                    bundle = self._protect(config, document, cipher)
-                    payload = {"bundle": bundle}
+                    config, document, cipher, mode, filename = self._protect_input()
+                    bundle = self._protect(config, document, cipher, mode)
+                    bundle["filename"] = filename
+                    payload = {"bundle": bundle, "filename": filename}
+                    if hasattr(vault, "verdict"):
+                        payload["verdict"] = vault.verdict(config, document, bundle)
                     journal = list(getattr(vault, "journal", []) or [])
                     if journal:
                         payload["journal"] = journal
-                        raw = __import__("base64").b64decode(bundle["ciphertext"])
-                        payload["ciphertext_url"] = self._store_ciphertext(raw)
+                    raw = __import__("base64").b64decode(bundle["ciphertext"])
+                    payload["ciphertext_url"] = self._store_ciphertext(raw)
+                    payload["ciphertext_size"] = len(raw)
                     self._send(200, payload)
                     return
                 if path == "/v1/open":
                     config, bundle = self._open_input()
                     document = vault.open(config, bundle)
-                    payload = {"document": document.decode()}
+                    filename = bundle.get("filename") if isinstance(bundle.get("filename"), str) else ""
+                    payload = present_document(document, _safe_name(filename) if filename else "document.bin")
                     journal = list(getattr(vault, "journal", []) or [])
                     if journal:
                         payload["journal"] = journal
@@ -196,12 +259,14 @@ def make_handler(vault):
             except Exception as exc:
                 self._send(500, self._with_journal({"error": "tpm-error", "detail": str(exc)}))
 
-        def _protect(self, config: bytes, document: bytes, cipher: str):
+        def _protect(self, config: bytes, document: bytes, cipher: str, mode: str):
             if getattr(vault, "supports_magma", False):
-                return vault.protect(config, document, cipher)
+                return vault.protect(config, document, cipher, mode)
+            if mode != "ctr":
+                raise VaultError("mode is not available")
             return vault.protect(config, document)
 
-        def _protect_input(self) -> tuple[bytes, bytes, str]:
+        def _protect_input(self) -> tuple[bytes, bytes, str, str, str]:
             content_type = self.headers.get("Content-Type", "")
             if content_type.startswith("multipart/form-data"):
                 fields = _multipart(content_type, self._read_body())
@@ -212,12 +277,29 @@ def make_handler(vault):
                 cipher = "kuznyechik"
                 if "cipher" in fields and fields["cipher"]["data"]:
                     cipher = fields["cipher"]["data"].decode().strip()
-                return config, document, _cipher_from_request({"cipher": cipher}, vault)
+                mode = "ctr"
+                if "mode" in fields and fields["mode"]["data"]:
+                    mode = fields["mode"]["data"].decode().strip()
+                filename = "document.bin"
+                if "document" in fields and fields["document"]["filename"]:
+                    filename = _safe_name(fields["document"]["filename"])
+                return (
+                    config,
+                    document,
+                    _cipher_from_request({"cipher": cipher}, vault),
+                    _mode_from_request({"mode": mode}),
+                    filename,
+                )
             payload = self._read_json()
+            filename = payload.get("filename", "document.txt")
+            if not isinstance(filename, str):
+                raise VaultError("filename must be a string")
             return (
                 _config_from_request(payload),
                 _document_from_request(payload),
                 _cipher_from_request(payload, vault),
+                _mode_from_request(payload),
+                _safe_name(filename),
             )
 
         def _open_input(self) -> tuple[bytes, dict]:

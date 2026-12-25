@@ -3,237 +3,268 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Клиент криптомодуля</title>
+  <title>Хранилище документов</title>
   <style>
     :root {
-      --paper: #efe7d8;
-      --card: #f7f1e6;
-      --ink: #1c1915;
-      --muted: #5e564c;
-      --line: #d9cdb8;
-      --seal: #8c3d2f;
-      --seal-deep: #6d2e23;
-      --brass: #8a6232;
-      --ok: #1e6b45;
-      --bad: #8d2c2c;
-      --log: #171512;
-      --log-ink: #efe2c6;
-      --log-dim: #a89878;
+      --bg: #e7e4dc;
+      --panel: #fbfaf7;
+      --ink: #1c1b19;
+      --muted: #5f5a52;
+      --line: #ddd8ce;
+      --line-strong: #cfc8bb;
+      --accent: #145c4a;
+      --accent-deep: #0e4638;
+      --accent-soft: #e5f2ed;
+      --bad: #8e2f2c;
+      --bad-soft: #f8eceb;
+      --ok: #1c7a46;
+      --hex: #1c1b19;
+      --hex-ink: #ece6da;
+      --shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 16px 40px rgba(48, 42, 32, 0.06);
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       min-height: 100vh;
       color: var(--ink);
       background:
-        radial-gradient(1200px 500px at 10% -10%, #f6f0e4, transparent 55%),
-        var(--paper);
-      font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+        linear-gradient(180deg, rgba(255, 255, 255, 0.45), transparent 220px),
+        var(--bg);
+      font: 16px/1.45 "Avenir Next", "Segoe UI", sans-serif;
     }
-    header {
-      display: flex;
-      justify-content: space-between;
-      gap: 24px;
-      align-items: flex-end;
-      padding: 28px 36px 18px;
-      border-bottom: 1px solid var(--line);
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 22px 64px; }
+    header h1 { margin: 0; font-size: 32px; font-weight: 650; letter-spacing: -0.03em; }
+    .lede { margin: 8px 0 0; max-width: 680px; color: var(--muted); }
+    .top { display: flex; justify-content: space-between; gap: 24px; align-items: flex-end; }
+    .status {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 14px; border: 1px solid var(--line); border-radius: 999px;
+      background: var(--panel); white-space: nowrap; font-size: 14px;
     }
-    .mark {
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      font-size: 12px;
-      color: var(--brass);
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    }
-    h1 { margin: 6px 0 0; font-size: 34px; font-weight: 500; letter-spacing: -0.02em; }
-    .lede { margin: 8px 0 0; max-width: 640px; color: var(--muted); line-height: 1.45; }
-    .lamp {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 14px;
-      border: 1px solid var(--line);
-      background: var(--card);
-      min-width: 240px;
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 12px;
-    }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: #b7aa96; flex: none; }
-    .dot.on { background: var(--ok); box-shadow: 0 0 0 4px rgba(30, 107, 69, 0.15); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #b7b1a6; flex: none; }
+    .dot.on { background: var(--ok); box-shadow: 0 0 0 4px rgba(28, 122, 70, 0.15); }
     .dot.off { background: var(--bad); }
-    main {
-      display: grid;
-      grid-template-columns: minmax(320px, 440px) 1fr;
-      gap: 28px;
-      padding: 28px 36px 48px;
+    .steps {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+      margin: 22px 0 18px;
     }
-    form, .journal {
-      background: var(--card);
-      border: 1px solid var(--line);
-      padding: 22px;
+    .step-card {
+      padding: 14px 16px; background: rgba(251, 250, 247, 0.72);
+      border: 1px solid var(--line); border-radius: 12px;
     }
-    label.field { display: block; margin-bottom: 16px; }
-    .field span, .choice-title, .journal h2 {
-      display: block;
-      margin-bottom: 8px;
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 12px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--brass);
+    .step-card b { display: block; font-size: 13px; font-weight: 650; margin-bottom: 4px; }
+    .step-card span { color: var(--muted); font-size: 14px; }
+    main { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 18px; align-items: start; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+      box-shadow: var(--shadow); padding: 18px;
     }
-    input[type="file"] {
-      width: 100%;
-      padding: 12px;
-      border: 1px dashed var(--line);
-      background: #fffdf8;
-      font: 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    .panel h2 { margin: 0 0 14px; font-size: 18px; font-weight: 650; }
+    .label { display: block; margin: 14px 0 8px; font-size: 14px; font-weight: 600; }
+    .well {
+      display: flex; flex-direction: column; gap: 4px; justify-content: center;
+      min-height: 72px; padding: 12px 14px; border: 1px dashed var(--line-strong);
+      border-radius: 12px; background: #fff; cursor: pointer;
     }
-    .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .well strong { font-weight: 600; }
+    .well small, .hint, .limit { color: var(--muted); font-size: 13px; }
+    .well input { display: none; }
+    .well.filled { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
+    .preview-in { margin-top: 10px; }
+    .preview-in img, .doc-view img {
+      display: block; max-width: 100%; max-height: 280px; border-radius: 10px; border: 1px solid var(--line);
+    }
+    .preview-in pre, .doc-view pre {
+      margin: 0; max-height: 220px; overflow: auto; padding: 12px 14px;
+      border-radius: 10px; background: #fff; border: 1px solid var(--line);
+      white-space: pre-wrap; font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+    .choices { display: grid; gap: 8px; }
+    .choices.two { grid-template-columns: 1fr 1fr; }
+    .choices.five { grid-template-columns: repeat(5, 1fr); }
     .choices label {
-      display: block;
-      padding: 12px;
-      border: 1px solid var(--line);
-      background: #fffdf8;
-      cursor: pointer;
+      display: block; padding: 10px 8px; text-align: center; border: 1px solid var(--line);
+      border-radius: 10px; background: #fff; cursor: pointer; font-size: 14px;
     }
-    .choices input { margin-right: 8px; }
-    .choices strong { display: block; font-weight: 600; }
-    .choices small { color: var(--muted); }
-    .choices label:has(input:checked) { border-color: var(--seal); background: #f8ebe4; }
-    .mode {
-      margin: 4px 0 18px;
-      color: var(--muted);
-      font-size: 15px;
-    }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-    button {
-      border: 0;
-      padding: 12px 16px;
-      font: 16px/1 "Iowan Old Style", Palatino, Georgia, serif;
-      cursor: pointer;
+    .choices input { position: absolute; opacity: 0; pointer-events: none; }
+    .choices label:has(input:checked) { background: var(--accent); color: white; border-color: var(--accent); }
+    .hint { margin: 8px 0 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    button, .linkish {
+      border: 0; border-radius: 10px; padding: 11px 14px; font: 15px/1 "Avenir Next", "Segoe UI", sans-serif;
+      cursor: pointer; text-decoration: none;
     }
     button:disabled { opacity: 0.45; cursor: default; }
-    .primary { background: var(--seal); color: #fffaf4; }
-    .primary:hover:not(:disabled) { background: var(--seal-deep); }
-    .ghost { background: transparent; color: var(--ink); border: 1px solid var(--ink); }
-    .danger { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
-    .journal { background: var(--log); color: var(--log-ink); min-height: 520px; }
-    .journal h2 { color: #c6a36a; }
-    .status-line {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 16px;
-      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-      font-size: 12px;
-      color: var(--log-dim);
+    .primary { background: var(--accent); color: white; }
+    .primary:hover:not(:disabled) { background: var(--accent-deep); }
+    .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line-strong); }
+    .danger { background: transparent; color: var(--bad); border: 1px solid #e4c4c2; }
+    .samples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .samples button { padding: 7px 10px; font-size: 13px; background: #fff; border: 1px solid var(--line); color: var(--ink); }
+    .samples button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+    .limit { margin: 16px 0 0; }
+    .result-head, .bar {
+      display: flex; justify-content: space-between; gap: 12px; align-items: center;
     }
-    .plate {
-      margin: 0 0 16px;
-      padding: 14px 16px;
-      border-left: 4px solid var(--bad);
-      background: #2a1816;
+    .meta { color: var(--muted); font-size: 13px; }
+    .hex {
+      margin: 12px 0; max-height: 240px; overflow: auto; padding: 14px;
+      border-radius: 12px; background: var(--hex); color: var(--hex-ink);
+      font: 12.5px/1.65 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      white-space: pre;
     }
-    .plate b { display: block; font-size: 28px; color: #f1c7c0; letter-spacing: 0.04em; }
-    .plate p { margin: 6px 0 0; }
-    .step {
-      display: grid;
-      grid-template-columns: 36px 1fr;
-      gap: 10px;
-      padding: 12px 0;
-      border-top: 1px solid #322c26;
+    .verdict { display: grid; gap: 8px; margin: 8px 0 16px; }
+    .verdict article {
+      display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; align-items: start;
+      padding: 10px 12px; border-radius: 10px; background: #f3f1eb; font-size: 14px;
     }
-    .step .n { color: #c6a36a; font-family: ui-monospace, Menlo, Consolas, monospace; }
-    .step h3 { margin: 0 0 4px; font-size: 18px; font-weight: 500; }
-    .cmd, .detail { margin: 0; color: var(--log-dim); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.45; }
-    .rc { margin: 6px 0; font-family: ui-monospace, Menlo, Consolas, monospace; }
-    .rc.good { color: #b7d7a8; }
-    .rc.bad { color: #f0b4ae; }
-    .file-row, .doc {
-      margin-top: 16px;
-      padding-top: 14px;
-      border-top: 1px solid #322c26;
-    }
-    a.file {
-      color: #f3d7a1;
-      font-family: ui-monospace, Menlo, Consolas, monospace;
-    }
-    pre {
-      margin: 8px 0 0;
-      white-space: pre-wrap;
-      font-family: ui-monospace, Menlo, Consolas, monospace;
-      font-size: 14px;
-      line-height: 1.45;
-    }
-    .empty { color: var(--log-dim); }
-    @media (max-width: 900px) {
-      header, main { padding-left: 16px; padding-right: 16px; }
-      main { grid-template-columns: 1fr; }
-      h1 { font-size: 28px; }
+    .mark { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: white; font-size: 12px; }
+    .mark.ok { background: var(--ok); }
+    .mark.bad { background: var(--bad); }
+    .rc { font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+    .plate { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--bad-soft); color: var(--bad); }
+    .plate b { font-weight: 650; }
+    .journal { margin-top: 8px; }
+    .journal h3 { margin: 0 0 8px; font-size: 14px; }
+    .j-item { padding: 8px 0 8px 14px; border-left: 1px solid var(--line); }
+    .j-item p { margin: 2px 0 0; }
+    .empty { color: var(--muted); min-height: 180px; display: grid; align-content: center; }
+    .doc-view { margin-top: 12px; }
+    .tools { display: flex; gap: 8px; align-items: center; }
+    @media (max-width: 860px) {
+      .top, main, .steps { display: block; }
+      .status { margin-top: 14px; white-space: normal; }
+      .step-card, .panel { margin-top: 12px; }
+      .choices.five { grid-template-columns: repeat(3, 1fr); }
     }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <div class="mark">TPM · swtpm · PCR 16</div>
-      <h1>Клиент криптомодуля</h1>
-      <p class="lede">Документ закрывается на этой машине. Ключ создаёт TPM и в браузер не приходит: в бандле его нет, рядом с файлами он не лежит.</p>
-    </div>
-    <div class="lamp" id="lamp"><span class="dot" id="dot"></span><span id="health">модуль не опрошен</span></div>
-  </header>
-  <main>
-    <form id="desk">
-      <label class="field">
-        <span>Файл конфигурации</span>
-        <input id="config" type="file" required>
-      </label>
-      <label class="field">
-        <span>Файл документа</span>
-        <input id="document" type="file" required>
-      </label>
-      <div class="choice-title">Шифр</div>
-      <div class="choices">
-        <label>
-          <input type="radio" name="cipher" value="kuznyechik" checked>
-          <strong>Кузнечик</strong>
-          <small>блок 128 бит, ключ 256 бит</small>
-        </label>
-        <label>
-          <input type="radio" name="cipher" value="magma">
-          <strong>Магма</strong>
-          <small>блок 64 бита, ключ 256 бит</small>
-        </label>
+  <div class="wrap">
+    <header class="top">
+      <div>
+        <h1>Хранилище документов</h1>
+        <p class="lede">Копия документа закрывается внутри модуля. Ключ в браузер не приходит. Открыть документ можно тем же файлом конфигурации, на этом же модуле.</p>
       </div>
-      <p class="mode">Режим фиксирован: CTR. Открытие берёт выбранный сейчас файл конфигурации и бандл последнего закрытия.</p>
-      <div class="actions">
-        <button class="primary" id="close" type="submit">Закрыть</button>
-        <button class="ghost" id="open" type="button" disabled>Открыть</button>
-        <button class="danger" id="tamper" type="button" disabled>Подменить байт и открыть</button>
-      </div>
-    </form>
-    <section class="journal" aria-live="polite">
-      <h2>Журнал запроса</h2>
-      <div class="status-line"><span id="http">ожидание</span><span id="summary"></span></div>
-      <div id="error"></div>
-      <div id="steps" class="empty">Здесь появятся команды TPM и коды ответов: измерение PCR, создание ключа, шифрование, подпись квитанции.</div>
-      <div id="download"></div>
-      <div id="result"></div>
+      <div class="status"><span class="dot" id="dot"></span><span id="health">модуль не опрошен</span></div>
+    </header>
+    <section class="steps">
+      <div class="step-card"><b>1. Конфигурация</b><span>Её текст измеряется в PCR 16 и становится условием, при котором модуль согласен пользоваться ключом.</span></div>
+      <div class="step-card"><b>2. Закрытие</b><span>Документ шифруется в модуле выбранным шифром и режимом. В ответе шифртекст и завёрнутый ключ, не 32 байта ключа.</span></div>
+      <div class="step-card"><b>3. Открытие</b><span>Та же конфигурация возвращает документ. Другая даёт отказ модуля. Подмена байта ломает квитанцию.</span></div>
     </section>
-  </main>
+    <main>
+      <form class="panel" id="desk">
+        <h2>Закрыть документ</h2>
+        <span class="label">Файл конфигурации</span>
+        <label class="well" id="config-well">
+          <strong id="config-name">Выбрать файл</strong>
+          <small>Текст, который модуль измеряет</small>
+          <input id="config" type="file">
+        </label>
+        <div class="samples" id="config-samples"></div>
+        <span class="label">Документ</span>
+        <label class="well" id="doc-well">
+          <strong id="doc-name">Выбрать файл</strong>
+          <small>Текст, картинка или другой файл до 64 КБ</small>
+          <input id="document" type="file">
+        </label>
+        <div class="samples" id="doc-samples"></div>
+        <div class="preview-in" id="incoming"></div>
+        <span class="label">Шифр</span>
+        <div class="choices two">
+          <label><input type="radio" name="cipher" value="kuznyechik" checked>Кузнечик</label>
+          <label><input type="radio" name="cipher" value="magma">Магма</label>
+        </div>
+        <span class="label">Режим</span>
+        <div class="choices five" id="modes">
+          <label><input type="radio" name="mode" value="ctr" checked>CTR</label>
+          <label><input type="radio" name="mode" value="ofb">OFB</label>
+          <label><input type="radio" name="mode" value="cbc">CBC</label>
+          <label><input type="radio" name="mode" value="cfb">CFB</label>
+          <label><input type="radio" name="mode" value="ecb">ECB</label>
+        </div>
+        <p class="hint" id="mode-hint"></p>
+        <div class="actions">
+          <button class="primary" id="close" type="submit">Закрыть</button>
+          <button class="ghost" id="open" type="button" disabled>Открыть</button>
+          <button class="danger" id="tamper" type="button" disabled>Подменить байт</button>
+        </div>
+        <p class="limit">Открытие берёт шифр и режим из бандла, а файл конфигурации — тот, что выбран сейчас. Исходный файл на диске сервис не стирает: в архив кладут уже шифртекст.</p>
+      </form>
+      <section class="panel" id="out" aria-live="polite">
+        <div class="result-head">
+          <h2 id="result-title">Результат</h2>
+          <span class="meta" id="summary"></span>
+        </div>
+        <div id="error"></div>
+        <div id="idle" class="empty">Здесь появятся шифртекст, документ и вердикт. Код ответа TPM стоит рядом с фразой в журнале.</div>
+        <div id="cipher-block" hidden>
+          <div class="bar">
+            <span class="label" style="margin:0">Шифртекст</span>
+            <div class="tools">
+              <button class="ghost" id="copy" type="button">Скопировать</button>
+              <a class="linkish ghost" id="cipher-file" href="#" download="ciphertext.bin">Скачать</a>
+            </div>
+          </div>
+          <pre class="hex" id="hex"></pre>
+        </div>
+        <div id="verdict" class="verdict" hidden></div>
+        <div id="opened" class="doc-view" hidden></div>
+        <div id="journal" class="journal" hidden>
+          <h3>Журнал</h3>
+          <div id="steps"></div>
+        </div>
+      </section>
+    </main>
+  </div>
   <script>
+    const cipherNotes = {
+      kuznyechik: "Кузнечик, блок 16 байт, номер 0x0024.",
+      magma: "Магма, блок 8 байт, номер 0x0011."
+    };
+    const modeNotes = {
+      ctr: "CTR принимает файл любой длины, начальный счётчик пишется в бандл.",
+      ofb: "OFB принимает файл любой длины, гамма строится от IV.",
+      cfb: "CFB принимает файл любой длины, обратная связь идёт по шифртексту.",
+      cbc: "CBC требует целые блоки: последний блок дополняется, цепочка начинается с IV.",
+      ecb: "ECB требует целые блоки и не использует IV. Последний блок дополняется."
+    };
+    const configSamples = [
+      ["personnel-config.txt", "Служба кадров, v1"],
+      ["personnel-config-v2.txt", "Служба кадров, v2"],
+      ["ledger-config.txt", "Секрет базы, v1"],
+      ["ledger-config-v2.txt", "Секрет базы, v2"]
+    ];
+    const docSamples = [
+      ["zayavka.txt", "Заявка"],
+      ["zapiska-cp1251.txt", "Записка, Windows-1251"],
+      ["scan.png", "Скан"],
+      ["db-secret.txt", "Секрет базы"]
+    ];
+
     const health = document.querySelector("#health");
     const dot = document.querySelector("#dot");
-    const steps = document.querySelector("#steps");
+    const hint = document.querySelector("#mode-hint");
+    const incoming = document.querySelector("#incoming");
+    const idle = document.querySelector("#idle");
     const errorBox = document.querySelector("#error");
-    const download = document.querySelector("#download");
-    const result = document.querySelector("#result");
-    const httpLine = document.querySelector("#http");
     const summary = document.querySelector("#summary");
+    const cipherBlock = document.querySelector("#cipher-block");
+    const hex = document.querySelector("#hex");
+    const verdictBox = document.querySelector("#verdict");
+    const opened = document.querySelector("#opened");
+    const journal = document.querySelector("#journal");
+    const steps = document.querySelector("#steps");
     const openBtn = document.querySelector("#open");
     const tamperBtn = document.querySelector("#tamper");
+    const copyBtn = document.querySelector("#copy");
+    const cipherFile = document.querySelector("#cipher-file");
+    let configFile = null;
+    let documentFile = null;
     let saved = null;
+    let hexText = "";
 
     function escapeHtml(value) {
       return String(value).replace(/[&<>"']/g, (ch) => ({
@@ -241,31 +272,136 @@
       }[ch]));
     }
 
-    function renderJournal(items) {
-      if (!items || !items.length) {
-        steps.className = "empty";
-        steps.textContent = "Журнал пуст.";
+    function bytesFromB64(value) {
+      const bin = atob(value);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function b64FromBytes(bytes) {
+      let bin = "";
+      bytes.forEach((byte) => { bin += String.fromCharCode(byte); });
+      return btoa(bin);
+    }
+
+    function formatHex(bytes) {
+      const lines = [];
+      for (let offset = 0; offset < bytes.length; offset += 16) {
+        const slice = bytes.slice(offset, offset + 16);
+        const words = [...slice].map((byte) => byte.toString(16).padStart(2, "0")).join(" ");
+        lines.push(offset.toString(16).padStart(4, "0") + "  " + words);
+      }
+      return lines.join("\n");
+    }
+
+    function selected(name) {
+      const node = document.querySelector(`input[name=${name}]:checked`);
+      return node ? node.value : "";
+    }
+
+    function refreshHint() {
+      hint.textContent = `${cipherNotes[selected("cipher")]} ${modeNotes[selected("mode")]}`;
+    }
+
+    function setWell(id, nameId, file) {
+      const well = document.querySelector(id);
+      const name = document.querySelector(nameId);
+      if (!file) {
+        well.classList.remove("filled");
+        name.textContent = "Выбрать файл";
         return;
       }
-      steps.className = "";
-      steps.innerHTML = items.map((item, index) => {
-        const rc = item.rc || "";
-        const good = rc === "0x00000000" || rc === "совпала";
-        return `<article class="step">
-          <div class="n">${String(index + 1).padStart(2, "0")}</div>
-          <div>
-            <h3>${escapeHtml(item.title || "")}</h3>
-            <p class="cmd">${escapeHtml(item.command || "")}</p>
-            <p class="rc ${good ? "good" : "bad"}">код ответа ${escapeHtml(rc)}</p>
-            <p class="detail">${escapeHtml(item.detail || "")}</p>
-          </div>
+      well.classList.add("filled");
+      name.textContent = `${file.name} · ${file.size} байт`;
+    }
+
+    function decodePreview(bytes) {
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch (error) {
+        const high = [...bytes].filter((byte) => byte >= 0xc0).length;
+        if (high < 4 || bytes.includes(0)) return null;
+        const text = new TextDecoder("windows-1251").decode(bytes);
+        const letters = [...text].filter((ch) => ch >= "\u0400" && ch <= "\u04ff").length;
+        return letters >= 4 ? text : null;
+      }
+    }
+
+    async function showIncoming(file) {
+      if (!file) {
+        incoming.innerHTML = "";
+        return;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (file.type.startsWith("image/") || (bytes[0] === 0x89 && bytes[1] === 0x50)) {
+        const url = URL.createObjectURL(file);
+        incoming.innerHTML = `<img alt="Выбранный документ" src="${url}">`;
+        return;
+      }
+      const text = decodePreview(bytes);
+      incoming.innerHTML = text === null
+        ? `<p class="hint">${escapeHtml(file.name)} без текстового просмотра, ${bytes.length} байт.</p>`
+        : `<pre>${escapeHtml(text)}</pre>`;
+    }
+
+    function renderSamples(target, items, kind) {
+      const root = document.querySelector(target);
+      root.innerHTML = items.map(([file, label]) =>
+        `<button type="button" data-kind="${kind}" data-file="${file}">${escapeHtml(label)}</button>`
+      ).join("");
+    }
+
+    async function loadSample(button) {
+      const response = await fetch(`/samples/${button.dataset.file}`);
+      if (!response.ok) throw new Error("пример не загрузился");
+      const bytes = await response.arrayBuffer();
+      const type = button.dataset.file.endsWith(".png") ? "image/png" : "text/plain";
+      const file = new File([bytes], button.dataset.file, { type });
+      button.parentElement.querySelectorAll("button").forEach((item) => item.setAttribute("aria-pressed", "false"));
+      button.setAttribute("aria-pressed", "true");
+      if (button.dataset.kind === "config") {
+        configFile = file;
+        setWell("#config-well", "#config-name", file);
+      } else {
+        documentFile = file;
+        setWell("#doc-well", "#doc-name", file);
+        showIncoming(file);
+      }
+    }
+
+    function renderJournal(items) {
+      if (!items || !items.length) {
+        journal.hidden = true;
+        return;
+      }
+      journal.hidden = false;
+      steps.innerHTML = items.map((item) => {
+        const rc = item.rc ? `<span class="rc">${escapeHtml(item.rc)}</span>` : "";
+        return `<article class="j-item">
+          <div class="bar"><strong>${escapeHtml(item.phrase || item.detail || item.title || "")}</strong>${rc}</div>
+          <p class="hint">${escapeHtml(item.command || "")}</p>
         </article>`;
+      }).join("");
+    }
+
+    function renderVerdict(items) {
+      if (!items || !items.length) {
+        verdictBox.hidden = true;
+        verdictBox.innerHTML = "";
+        return;
+      }
+      verdictBox.hidden = false;
+      verdictBox.innerHTML = items.map((item) => {
+        const mark = item.ok ? "ok" : "bad";
+        const rc = item.rc ? `<span class="rc">${escapeHtml(item.rc)}</span>` : "<span></span>";
+        return `<article><span class="mark ${mark}">${item.ok ? "✓" : "!"}</span><span>${escapeHtml(item.text || "")}</span>${rc}</article>`;
       }).join("");
     }
 
     function explain(status, payload) {
       if (status === 403) {
-        return `Конфигурация не совпала с PCR 16. TPM вернул ${payload.rc || "ошибку политики"}, документ не открыт.`;
+        return `Конфигурация не совпала с PCR 16. Модуль вернул ${payload.rc || "ошибку политики"}, документ не открыт.`;
       }
       if (status === 422 && payload.error === "receipt") {
         return "Шифртекст не сходится с квитанцией. Документ не возвращён.";
@@ -273,16 +409,143 @@
       return payload.detail || payload.error || "запрос отклонён";
     }
 
-    function showPayload(status, payload) {
-      httpLine.textContent = `HTTP ${status}`;
+    function showCipher(bundle, url, size) {
+      const bytes = bytesFromB64(bundle.ciphertext || "");
+      hexText = formatHex(bytes);
+      hex.textContent = hexText || "шифртекст пуст";
+      cipherBlock.hidden = false;
+      cipherFile.href = url || "#";
+      cipherFile.download = `${(bundle.filename || "document").replace(/\.[^.]+$/, "")}.bin`;
+      summary.textContent = `${bundle.cipher} · ${String(bundle.mode || "").toUpperCase()} · ${size || bytes.length} байт`;
+    }
+
+    function showDocument(payload) {
+      const name = payload.filename || "document.bin";
+      const bytes = payload.document_b64 ? bytesFromB64(payload.document_b64) : new Uint8Array();
+      const blob = new Blob([bytes], { type: payload.mime || "application/octet-stream" });
+      const href = URL.createObjectURL(blob);
+      const link = `<p><a class="linkish ghost" href="${href}" download="${escapeHtml(name)}">Скачать ${escapeHtml(name)}</a></p>`;
+      let body = "";
+      if (payload.media === "image") {
+        body = `<img alt="${escapeHtml(name)}" src="data:${escapeHtml(payload.mime || "image/png")};base64,${payload.document_b64}">`;
+      } else if (payload.document) {
+        const encoding = payload.encoding ? `<p class="hint">Текст, ${escapeHtml(payload.encoding)}</p>` : "";
+        body = `${encoding}<pre>${escapeHtml(payload.document)}</pre>`;
+      } else {
+        body = `<p class="hint">${escapeHtml(name)}, ${payload.size || bytes.length} байт. Это не текст и не картинка.</p>`;
+      }
+      opened.hidden = false;
+      opened.innerHTML = `${body}${link}`;
+      summary.textContent = name;
+    }
+
+    function beginWait(text) {
+      idle.hidden = false;
+      idle.textContent = text;
+      errorBox.innerHTML = "";
+      cipherBlock.hidden = true;
+      verdictBox.hidden = true;
+      opened.hidden = true;
+      journal.hidden = true;
+      summary.textContent = "";
+    }
+
+    async function postForm(path, body) {
+      const response = await fetch(path, { method: "POST", body });
+      const payload = await response.json();
+      idle.hidden = true;
       renderJournal(payload.journal);
-      if (status >= 400) {
-        errorBox.innerHTML = `<div class="plate"><b>${status}${payload.rc ? " · " + escapeHtml(payload.rc) : ""}</b><p>${escapeHtml(explain(status, payload))}</p></div>`;
-        result.innerHTML = "";
-        return;
+      if (!response.ok) {
+        errorBox.innerHTML = `<div class="plate"><b>HTTP ${response.status}${payload.rc ? " · " + escapeHtml(payload.rc) : ""}</b><p>${escapeHtml(explain(response.status, payload))}</p></div>`;
+        return { response, payload };
       }
       errorBox.innerHTML = "";
+      return { response, payload };
     }
+
+    document.querySelector("#config").addEventListener("change", (event) => {
+      configFile = event.target.files[0] || null;
+      setWell("#config-well", "#config-name", configFile);
+      document.querySelectorAll("#config-samples button").forEach((item) => item.setAttribute("aria-pressed", "false"));
+    });
+    document.querySelector("#document").addEventListener("change", (event) => {
+      documentFile = event.target.files[0] || null;
+      setWell("#doc-well", "#doc-name", documentFile);
+      showIncoming(documentFile);
+      document.querySelectorAll("#doc-samples button").forEach((item) => item.setAttribute("aria-pressed", "false"));
+    });
+    document.querySelector("#desk").addEventListener("change", refreshHint);
+    document.querySelector("#desk").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!configFile || !documentFile) return;
+      const body = new FormData();
+      body.append("config", configFile, configFile.name);
+      body.append("document", documentFile, documentFile.name);
+      body.append("cipher", selected("cipher"));
+      body.append("mode", selected("mode"));
+      openBtn.disabled = true;
+      tamperBtn.disabled = true;
+      beginWait("Модуль измеряет конфигурацию, шифрует документ и собирает вердикт.");
+      const { response, payload } = await postForm("/v1/protect", body);
+      if (!response.ok) return;
+      saved = payload.bundle;
+      showCipher(saved, payload.ciphertext_url, payload.ciphertext_size);
+      renderVerdict(payload.verdict);
+      document.querySelector("#result-title").textContent = "Закрытый документ";
+      openBtn.disabled = false;
+      tamperBtn.disabled = false;
+    });
+
+    async function openBundle(bundle) {
+      if (!configFile || !bundle) return;
+      const body = new FormData();
+      body.append("config", configFile, configFile.name);
+      body.append("bundle", new Blob([JSON.stringify(bundle)], { type: "application/json" }), "bundle.json");
+      beginWait("Модуль проверяет конфигурацию и открывает документ.");
+      const { response, payload } = await postForm("/v1/open", body);
+      verdictBox.hidden = true;
+      if (!response.ok) {
+        opened.hidden = true;
+        document.querySelector("#result-title").textContent = "Документ не открыт";
+        return;
+      }
+      cipherBlock.hidden = true;
+      showDocument(payload);
+      document.querySelector("#result-title").textContent = "Открытый документ";
+    }
+
+    openBtn.addEventListener("click", () => openBundle(saved));
+    tamperBtn.addEventListener("click", () => {
+      if (!saved) return;
+      const copy = JSON.parse(JSON.stringify(saved));
+      const raw = bytesFromB64(copy.ciphertext);
+      if (!raw.length) return;
+      raw[0] ^= 1;
+      copy.ciphertext = b64FromBytes(raw);
+      openBundle(copy);
+    });
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(hexText);
+      } catch (error) {
+        const area = document.createElement("textarea");
+        area.value = hexText;
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+      }
+      copyBtn.textContent = "Скопировано";
+      setTimeout(() => { copyBtn.textContent = "Скопировать"; }, 1200);
+    });
+    document.querySelector("#config-samples").addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (button) loadSample(button);
+    });
+    document.querySelector("#doc-samples").addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (button) loadSample(button);
+    });
 
     async function refreshHealth() {
       try {
@@ -290,11 +553,10 @@
         const payload = await response.json();
         if (response.ok && payload.tpm === "ok") {
           dot.className = "dot on";
-          const ciphers = (payload.ciphers || []).join(", ");
-          health.textContent = `TPM отвечает · GetRandom ${payload.random_bytes} байт · ${payload.mode} · ${ciphers}`;
+          health.textContent = `модуль отвечает · ${(payload.ciphers || []).join(", ")}`;
         } else {
           dot.className = "dot off";
-          health.textContent = "TPM не ответил";
+          health.textContent = "модуль не ответил";
         }
       } catch (error) {
         dot.className = "dot off";
@@ -302,74 +564,9 @@
       }
     }
 
-    function bundleSummary(bundle) {
-      if (!bundle) return "";
-      const cipherBytes = bundle.ciphertext ? Math.floor(bundle.ciphertext.length * 3 / 4) : 0;
-      return `${bundle.cipher || "kuznyechik"} · ${bundle.mode || "ctr"} · PCR ${bundle.pcr} · шифртекст ~${cipherBytes} байт · ключа нет`;
-    }
-
-    function flipCiphertext(bundle) {
-      const copy = JSON.parse(JSON.stringify(bundle));
-      const raw = Uint8Array.from(atob(copy.ciphertext), (ch) => ch.charCodeAt(0));
-      if (!raw.length) throw new Error("шифртекст пуст");
-      raw[0] ^= 1;
-      let text = "";
-      raw.forEach((byte) => { text += String.fromCharCode(byte); });
-      copy.ciphertext = btoa(text);
-      return copy;
-    }
-
-    async function postForm(path, body) {
-      const response = await fetch(path, { method: "POST", body });
-      const payload = await response.json();
-      showPayload(response.status, payload);
-      return { response, payload };
-    }
-
-    document.querySelector("#desk").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const config = document.querySelector("#config").files[0];
-      const documentFile = document.querySelector("#document").files[0];
-      if (!config || !documentFile) return;
-      const cipher = document.querySelector("input[name=cipher]:checked").value;
-      const body = new FormData();
-      body.append("config", config);
-      body.append("document", documentFile);
-      body.append("cipher", cipher);
-      openBtn.disabled = true;
-      tamperBtn.disabled = true;
-      download.innerHTML = "";
-      result.innerHTML = "";
-      summary.textContent = "";
-      const { response, payload } = await postForm("/v1/protect", body);
-      if (!response.ok) return;
-      saved = payload.bundle;
-      summary.textContent = bundleSummary(saved);
-      openBtn.disabled = false;
-      tamperBtn.disabled = false;
-      if (payload.ciphertext_url) {
-        download.innerHTML = `<div class="file-row"><a class="file" href="${escapeHtml(payload.ciphertext_url)}">Скачать шифртекст</a></div>`;
-      }
-    });
-
-    async function openBundle(bundle) {
-      const config = document.querySelector("#config").files[0];
-      if (!config || !bundle) return;
-      const body = new FormData();
-      body.append("config", config);
-      body.append("bundle", new Blob([JSON.stringify(bundle)], { type: "application/json" }), "bundle.json");
-      const { response, payload } = await postForm("/v1/open", body);
-      if (!response.ok) return;
-      const text = payload.document || "";
-      const href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-      result.innerHTML = `<div class="doc"><div class="choice-title" style="color:#c6a36a">Документ</div><pre>${escapeHtml(text)}</pre><p><a class="file" href="${href}" download="document.txt">Скачать документ</a></p></div>`;
-    }
-
-    openBtn.addEventListener("click", () => openBundle(saved));
-    tamperBtn.addEventListener("click", () => {
-      if (!saved) return;
-      openBundle(flipCiphertext(saved));
-    });
+    renderSamples("#config-samples", configSamples, "config");
+    renderSamples("#doc-samples", docSamples, "document");
+    refreshHint();
     refreshHealth();
   </script>
 </body>

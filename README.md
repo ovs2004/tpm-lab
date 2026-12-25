@@ -2,7 +2,7 @@
 
 Лаборатория исследует TPM 2.0 в виртуальной среде: как модуль обнаруживается, как PCR меняется через `Extend`, как создаётся ключ, как снимается подпись и как `Unseal` зависит от policy. Рядом сравниваются ESAPI и FAPI. Путь стенда: Mac с Apple Silicon, гость Ubuntu ARM64, команды TPM до `swtpm`.
 
-Дальше этот путь стал сервисом. В программный TPM встроены отечественные шифры ГОСТ Р 34.12-2015, Кузнечик и Магма. Сервис хранит документ ключом, который создаёт модуль. В последней версии ключ за границу TPM не выходит: наружу уходят шифртекст, журнал команд и подпись квитанции. Открыть документ можно только при той же измеренной конфигурации. Для нужной функции защита доведена до этого предела. Файл состояния `swtpm` по-прежнему читает владелец хоста: это процесс, не отдельный чип, и физическую защиту чипа стенд не заявляет.
+Дальше этот путь стал сервисом. В программный TPM встроены отечественные шифры ГОСТ Р 34.12-2015, Кузнечик и Магма. Сервис закрывает файл ключом, который создаёт модуль: текст, картинку или другой документ. Ключ за границу TPM не выходит. На странице выбирается режим CTR, OFB, CBC, CFB или ECB, виден шифртекст, а после открытия — сам документ. Текст читается как UTF-8 или Windows-1251. Открыть документ можно только при той же измеренной конфигурации. Закрытая копия — бандл: шифртекст, завёрнутый ключ и квитанция. Файл состояния `swtpm` по-прежнему читает владелец хоста: это процесс, не отдельный чип, и физическую защиту чипа стенд не заявляет.
 
 [Образы](#образы-и-запуск) · [Схема сервиса](#схема-сервиса) · [Спринты](#как-шёл-проект) · [Снимки](#снимки-страницы) · [Карта](#карта-репозитория)
 
@@ -12,7 +12,7 @@
 
 | Образ | Откуда собирается | Что внутри | Зачем |
 | --- | --- | --- | --- |
-| `tpm-lab-kuznyechik` | [`infra/libtpms/Dockerfile`](infra/libtpms/Dockerfile) | `libtpms` 0.10.1 с Кузнечиком и Магмой, `swtpm` 0.10.1, HTTP-страница | итоговый сервис, Sprint 05–06 |
+| `tpm-lab-kuznyechik` | [`infra/libtpms/Dockerfile`](infra/libtpms/Dockerfile) | `libtpms` 0.10.1 с Кузнечиком и Магмой, `swtpm` 0.10.1, HTTP-страница | итоговый сервис, Sprint 05–07 |
 | `tpm-lab-pytss` | [`infra/docker-tpm/Dockerfile.pytss`](infra/docker-tpm/Dockerfile.pytss) | штатный `swtpm`, шифр в процессе, ESAPI, FAPI, HTTP | хранилище Sprint 04–05, без Магмы |
 | `tpm-lab-demo` | [`infra/docker-tpm/Dockerfile`](infra/docker-tpm/Dockerfile) | `swtpm` и общий runner | Sprint 02 |
 | `tpm-lab-mssim` | [`infra/docker-tpm/Dockerfile.mssim`](infra/docker-tpm/Dockerfile.mssim) | Microsoft TPM 2.0 Reference | Sprint 03 |
@@ -34,12 +34,12 @@ docker run --rm -p 8765:8765 --entrypoint python3 tpm-lab-kuznyechik -m tpm_lab.
 
 Адрес: `http://127.0.0.1:8765/`.
 
-Тот же сценарий JSON-ом. Без поля `cipher` остаётся Кузнечик, режим в обоих случаях CTR.
+Тот же сценарий JSON-ом. Без поля `cipher` остаётся Кузнечик, без поля `mode` остаётся CTR. Режим можно выбрать: `ctr`, `ofb`, `cbc`, `cfb`, `ecb`. Открытие читает режим из бандла. CBC и ECB дополняют последний блок. Примеры файлов для страницы лежат в `demos/samples/` и отдаются с того же порта по `/samples/`.
 
 ```bash
 curl -s -X POST http://127.0.0.1:8765/v1/protect \
   -H 'Content-Type: application/json' \
-  -d '{"config":"service=personnel\nrecord=card\nversion=1\n","document":"карточка сотрудника","cipher":"magma"}'
+  -d '{"config":"service=personnel\nrecord=card\nversion=1\n","document":"карточка сотрудника","cipher":"magma","mode":"cbc"}'
 ```
 
 Хранилище на штатном `swtpm`, где Кузнечик считается в процессе:
@@ -49,7 +49,7 @@ docker build -t tpm-lab-pytss -f infra/docker-tpm/Dockerfile.pytss .
 docker run --rm --entrypoint /lab/run-vault.sh tpm-lab-pytss
 ```
 
-Подробности сборки Магмы и номера алгоритмов: [Магма и клиент модуля](docs/labs/magma-and-client.md).
+Подробности сборки Магмы и номера алгоритмов: [Магма и клиент модуля](docs/labs/magma-and-client.md). Текущая страница, режимы и вердикт: [Страница итогового сервиса](docs/labs/client-page.md).
 
 ## Схема сервиса
 
@@ -83,7 +83,7 @@ sequenceDiagram
   A->>T: сброс и Extend PCR 16
   A->>T: TPM2_Create, секретное поле пустое
   T-->>A: успех, ключ остаётся в TPM
-  A->>T: EncryptDecrypt2, режим CTR
+  A->>T: EncryptDecrypt2, выбранный режим
   A->>T: TPM2_Sign квитанции
   A-->>B: шифртекст, журнал, подпись квитанции
 ```
@@ -102,22 +102,13 @@ sequenceDiagram
 | 04 | Гость QEMU, `/dev/tpmrm0`, ESAPI, FAPI, ключ Кузнечика снаружи TPM | 10, 10 и 8 PASS | [ВМ](docs/labs/qemu-arm64-vtpm.md) |
 | 05 | Хранилище: PCR 16, печать квитанции, HTTP. Отдельный образ шифрует Кузнечиком внутри TPM | 21 и 9 PASS | [хранилище](docs/labs/measured-vault.md) |
 | 06 | Магма рядом с Кузнечиком, страница, файл документа, журнал команд | 9 и 11 PASS | [Магма](docs/labs/magma-and-client.md) |
+| 07 | Любой файл, русский текст, режимы шифрования, шифртекст на экране, вердикт | 9 и 11 PASS | [страница](docs/labs/client-page.md) |
 
 Quote и LUKS в эти спринты не входили. Полный план недель: [roadmap](docs/roadmap.md).
 
-## Снимки страницы
+## Страница
 
-Закрытие. Журнал показывает измерение PCR, создание ключа, шифрование и подпись.
-
-![Закрытие документа](docs/labs/figures/sprint-06-protect.png)
-
-Открытие тем же файлом конфигурации возвращает документ.
-
-![Открытие документа](docs/labs/figures/sprint-06-open.png)
-
-Другая конфигурация. Код TPM `0x99d` виден и в плашке, и в шаге `EncryptDecrypt2`.
-
-![Отказ при другой конфигурации](docs/labs/figures/sprint-06-policy.png)
+Текущий клиент описан в [записке](docs/labs/client-page.md). На странице выбираются конфигурация, документ, шифр и режим. После закрытия видны шифртекст, вердикт и журнал команд. После открытия виден документ: текст или картинка. Снимки предыдущей страницы, с фиксированным CTR, лежат в [записке Sprint 06](docs/labs/magma-and-client.md).
 
 ## Карта репозитория
 
@@ -128,10 +119,10 @@ Quote и LUKS в эти спринты не входили. Полный пла�
 | [`native/`](native/) | Блоки Кузнечика и Магмы на C |
 | [`infra/docker-tpm/`](infra/docker-tpm/) | Образы `tpm-lab-pytss`, `tpm-lab-demo`, `tpm-lab-mssim` |
 | [`infra/vm/`](infra/vm/) | Гость QEMU и virtual TPM |
-| [`docs/sprints/`](docs/sprints/) | Отчёты Sprint 01–06 |
+| [`docs/sprints/`](docs/sprints/) | Отчёты Sprint 01–07 |
 | [`docs/labs/`](docs/labs/) | Записки стендов и снимки страницы |
 | [`docs/architecture.md`](docs/architecture.md) | Стек и граница доверия |
-| [`docs/roadmap.md`](docs/roadmap.md) | Фактический ход спринтов 01–06 |
+| [`docs/roadmap.md`](docs/roadmap.md) | Фактический ход спринтов 01–07 |
 | [`docs/decisions/`](docs/decisions/) | Почему Apple Silicon, Linux VM и `swtpm` |
 
-Отчёты: [01](docs/sprints/sprint-01.md) · [02](docs/sprints/sprint-02.md) · [03](docs/sprints/sprint-03.md) · [04](docs/sprints/sprint-04.md) · [05](docs/sprints/sprint-05.md) · [06](docs/sprints/sprint-06.md)
+Отчёты: [01](docs/sprints/sprint-01.md) · [02](docs/sprints/sprint-02.md) · [03](docs/sprints/sprint-03.md) · [04](docs/sprints/sprint-04.md) · [05](docs/sprints/sprint-05.md) · [06](docs/sprints/sprint-06.md) · [07](docs/sprints/sprint-07.md)

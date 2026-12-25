@@ -1,0 +1,3 @@
+service=personnel
+record=card
+version=1

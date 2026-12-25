@@ -47,6 +47,7 @@ RUN git clone --depth 1 --branch v0.10.1 https://github.com/stefanberger/swtpm.g
 
 COPY infra/libtpms/start-swtpm.sh /usr/local/bin/start-swtpm
 COPY src/tpm_lab /lab/src/tpm_lab
+COPY demos/samples /lab/demos/samples
 COPY infra/libtpms/run-inside.sh /lab/run-inside.sh
 
 RUN chmod +x /usr/local/bin/start-swtpm /lab/run-inside.sh
